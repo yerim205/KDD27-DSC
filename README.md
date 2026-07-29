@@ -1,6 +1,6 @@
-# DSC: Deferred Semantic Compression for KV Caches 🎯
+# DSC: Decoupled Semantic Compression for KV Caches 🎯
 
-Official implementation of *"Deferred Semantic Compression"* (under double-blind review).
+Official implementation of *"Decoupled Semantic Compression"* (under double-blind review).
 
 <p align="center">
   <img src="assets/overview.png" alt="DSC overview" width="85%">
@@ -53,6 +53,19 @@ answer = pipe(context, question=question, press=press)["answer"]
 and exposes every knob (`band`, `pool_k=7`, `n_sink=4`, `recent_frac=0.25`).
 ⚠️ Keep the sink guard: removing it costs −27.8 macro F1 at keep-10%.
 
+**Stage 1 (semantic-band profiling).** The bands above were produced by the
+query-free masked-reconstruction probe of the paper (Algorithm 1):
+`experiments/stage1_profiling.py` reimplements it end-to-end, and
+`experiments/profiles/` ships the reference sensitivity profiles for
+Qwen3-4B/8B/14B and Llama-3-8B. For a new model, run the probe and pass the
+resulting band to `make_dsc_press(..., band=(lo, hi))`.
+
+**One-pass vs two-pass.** This repository implements the two-pass reference of
+Appendix D.1 (a separate scoring forward, then the compressed context-only
+prefill). The fused one-pass implementation described in §3.3–3.4 produces
+bit-identical keep masks; the reference form is released because it is simpler
+to read and to instrument.
+
 ## Benchmarks
 
 Everything in the paper is reproducible from `experiments/` + `scripts/` — the
@@ -78,7 +91,8 @@ never see the question in the prefill.
 ```
 dsc/                clean method package (press + band-attention scoring, ~250 LOC)
 kvpress-main/       vendored NVIDIA kvpress 0.5.3 (Apache-2.0)
-experiments/        LongBench-21 harness, NIAH sweep, protocol constants
+experiments/        LongBench-21 harness, NIAH sweep, Stage-1 profiling, protocol constants
+experiments/profiles/  reference Stage-1 sensitivity profiles per model
 scripts/            one-command reproduction runners
 analysis/           aggregation and table/figure builders
 ```

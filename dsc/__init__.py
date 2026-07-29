@@ -1,4 +1,4 @@
-"""DSC: Deferred Semantic Compression for KV caches."""
+"""DSC: Decoupled Semantic Compression for KV caches."""
 import sys
 from pathlib import Path
 

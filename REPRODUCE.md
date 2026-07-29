@@ -9,6 +9,22 @@ Rough cost at 31.5k-token context on one 96 GB GPU: ~40–60 s per document per
 method for 8B models. The full keep-10% table (21 tasks × ~4,750 docs × 6 methods)
 is a multi-GPU, multi-day run; the ablation/sweep runs are hours each.
 
+## 0. Stage 1: semantic-band profiling (Algorithm 1)
+
+```bash
+cd experiments
+python stage1_profiling.py --model Qwen/Qwen3-8B --device cuda:0 \
+  --out profiles/recon_divergence_new.json
+```
+
+Query-free masked-reconstruction probe on 8 QASPER validation papers (~5 min on
+one GPU). Reference profiles from the paper are in `experiments/profiles/`
+(`sens.Ein_kl` per layer). The reimplementation reproduces the reference curve
+at Spearman 0.996; because the corpus subsampling seeds of the original run are
+not recoverable, the argmax window can shift by ±1 layer (e.g. [26–31] vs the
+paper's raw E_KL band [25–30]) — within the robustness envelope reported in
+Table 4 and Figure 6a of the paper.
+
 ## 1. Main LongBench-21 table (keep-10%)
 
 Four task shards, one GPU each:
