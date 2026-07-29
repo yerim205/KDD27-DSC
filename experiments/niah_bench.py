@@ -1,15 +1,16 @@
 #!/usr/bin/env python
-"""NIAH (Needle-in-a-Haystack) 스윕 — DSC vs SnapKV(orig) vs full vs h2o @ keep10.
+"""NIAH (Needle-in-a-Haystack) sweep — DSC vs SnapKV(orig) vs full vs h2o @ keep10.
 
-SnapKV 원논문(§5.1.1)의 pressure test 대응: 길이 4k→31.5k × depth 0→100% × 3 needle.
-- haystack: LongBench gov_report 문서 연결(영문 공식 보고서 — needle이 표층적으로 튐)
-            --haystack pg 시 원조 NIAH 표준(Paul Graham essays, kvpress 소스)으로 교체
-            — needle/질문/채점/시드 동일, haystack 도메인만 단일변수 통제
+Counterpart of the SnapKV paper's pressure test (§5.1.1): length 4k→31.5k × depth 0→100% × 3 needles.
+- haystack: concatenated LongBench gov_report documents (formal English reports — the needle
+            stands out superficially). --haystack pg swaps in the original NIAH standard
+            (Paul Graham essays, kvpress source) — needle/question/scoring/seeds are identical,
+            only the haystack domain changes (single-variable control).
 - needle:   "The special magic number mentioned in this report for {city} is {number}."
 - question: "What is the special magic number mentioned for {city}?"
-- 채점:     정답 숫자 문자열 포함 여부 (0/1)
-- DSC: band[23-28] rank-mean + pool k7 + sink4/recent25% (31.5k 벤치와 동일 설정)
-출력: results_niah/niah.json (resume 지원)
+- scoring:  whether the gold-answer number string appears in the output (0/1)
+- DSC: band[23-28] rank-mean + pool k7 + sink4/recent25% (same settings as the 31.5k benchmark)
+Output: results_niah/niah.json (resume supported)
 """
 import argparse, json, random, sys, time
 from pathlib import Path
@@ -34,8 +35,9 @@ from gate3_lwh2o import (per_layer_signals, rank_norm, patch_eager, capture_eage
 
 CITIES = ["Chicago", "Amsterdam", "Nairobi", "Lisbon", "Osaka", "Bogota", "Helsinki",
           "Marrakesh", "Auckland", "Reykjavik", "Valparaiso", "Tbilisi", "Hanoi", "Quebec", "Porto"]
-# 다양성 통제(2026-07-22): "15개 도시 고정" 반론 차단용 확장 풀. --city_pool ext 시에만 사용
-# (기본 경로는 CITIES 그대로라 기존 165케이스 시드 완전 보존). 15개 원본 + 35개 추가 = 50개.
+# Diversity control (2026-07-22): extended pool to address the "only 15 fixed cities" objection.
+# Used only with --city_pool ext (default path keeps CITIES, fully preserving the existing
+# 165-case seeds). 15 original + 35 added = 50 cities.
 CITIES_EXT = CITIES + [
     "Montreal", "Seville", "Bergen", "Dakar", "Kyoto", "Tallinn", "Cusco", "Antwerp",
     "Ljubljana", "Kigali", "Bordeaux", "Wellington", "Salzburg", "Muscat", "Turin",
@@ -54,10 +56,10 @@ ANS_PREFIX = "\nAnswer: The special magic number is"
 
 
 def build_doc_ids(tok, need_tokens, source="gov"):
-    """gov_report 문서별 토큰 리스트 (셔플 조성용). need_tokens의 20배까지 수집 —
-    셔플 시 케이스마다 문서 '순서'뿐 아니라 '부분집합'도 달라지도록 풀을 크게.
-    source='pg': 원조 NIAH 표준 haystack(alessiodevoto/paul_graham_essays, ~700k tok)을
-    문단 단위로 분할해 같은 구조로 반환."""
+    """Per-document token lists from gov_report (for shuffled composition). Collects up to
+    20x need_tokens so that shuffling varies not only the document 'order' but also the
+    'subset' per case. source='pg': original NIAH standard haystack
+    (alessiodevoto/paul_graham_essays, ~700k tok), split by paragraph, same structure."""
     from datasets import load_dataset
     docs, tot = [], 0
     if source == "pg":
@@ -80,9 +82,10 @@ def build_doc_ids(tok, need_tokens, source="gov"):
 
 
 def make_case(tok, docs, length, depth_pct, seed, shuffle=False, prefix=CTX_PREFIX, cities=CITIES):
-    """shuffle=False: 문서 고정 순서(기존 재현). True: 케이스별 고유 조성
-    (SnapKV §5.4.1 대응 — 'specific context' 교란 통제, 시드 결정적).
-    cities: 도시 풀(기본 CITIES 15개 → 기존 시드 보존). CITIES_EXT(50개)로 다양성 통제."""
+    """shuffle=False: fixed document order (reproduces earlier runs). True: unique
+    composition per case (SnapKV §5.4.1 counterpart — controls the 'specific context'
+    confound, seed-deterministic). cities: city pool (default CITIES, 15 cities —
+    preserves existing seeds); CITIES_EXT (50) for the diversity control."""
     rng = random.Random(1000 * length + 10 * depth_pct + seed)
     city = cities[rng.randrange(len(cities))]
     number = str(rng.randrange(1_000_000, 9_999_999))
@@ -99,7 +102,7 @@ def make_case(tok, docs, length, depth_pct, seed, shuffle=False, prefix=CTX_PREF
     needle = (f"\nThe special magic number mentioned in this report for {city} "
               f"is {number}.\n")
     nid = tok.encode(needle, add_special_tokens=False)
-    body = length - len(nid) - 120                       # 프리픽스/질문 여유
+    body = length - len(nid) - 120                       # headroom for prefix/question
     pos = int(body * depth_pct / 100)
     ctx_ids = filler_ids[:pos] + nid + filler_ids[pos:body]
     ctx = prefix.format(context=tok.decode(ctx_ids))
@@ -121,7 +124,7 @@ def h2o_press_from(sig, cr):
 
 
 def h2o_perhead_press_from(sig, cr):
-    """H2O per-head: 원본과 동일하게 KV-head별 heavy-hitter를 유지 (h2o_stream과 head 입도만 다름)."""
+    """H2O per-head: keeps heavy-hitters per KV head as in the original (differs from h2o_stream only in head granularity)."""
     ls = {l: sig["attn_recv_ph"][l] for l in range(sig["NL"])}          # (nkv, Sctx)
     return PrecomputedScorePress(compression_ratio=cr, recent_frac=0.5, n_sink=0, layer_scores=ls)
 
@@ -139,11 +142,11 @@ def main():
     ap.add_argument("--depths", default=",".join(map(str, DEPTHS)))
     ap.add_argument("--needles", type=int, default=NEEDLES_PER)
     ap.add_argument("--shuffle_docs", action="store_true",
-                    help="케이스별 고유 haystack 조성 (SnapKV §5.4.1 통제)")
+                    help="unique haystack composition per case (SnapKV §5.4.1 control)")
     ap.add_argument("--haystack", default="gov", choices=["gov", "pg"],
-                    help="필러 소스: gov_report(기존) / pg(원조 NIAH Paul Graham essays)")
+                    help="filler source: gov_report (default) / pg (original NIAH Paul Graham essays)")
     ap.add_argument("--city_pool", default="default", choices=["default", "ext"],
-                    help="needle 도시 풀: default(15개, 기존 시드 보존) / ext(50개, 다양성 통제)")
+                    help="needle city pool: default (15 cities, preserves existing seeds) / ext (50, diversity control)")
     args = ap.parse_args()
     cities = CITIES_EXT if args.city_pool == "ext" else CITIES
     band = list(range(args.band_lo, args.band_hi + 1))
@@ -178,7 +181,7 @@ def main():
                 todo = [m for m in methods if (length, depth, seed, m) not in done]
                 if not todo:
                     continue
-                sigs = {}                               # (saw_q, saw_ap, recv, recv_ph) → sig, 케이스당 1 forward
+                sigs = {}                               # (saw_q, saw_ap, recv, recv_ph) → sig, one forward per case
 
                 def get_sig(saw_q, saw_ap, recv=False, recv_ph=False):
                     key = (saw_q, saw_ap, recv, recv_ph)
@@ -194,30 +197,30 @@ def main():
                         press = None
                     elif m == "snapkv_orig":
                         press = SnapKVPress(compression_ratio=args.ratio)
-                    elif m == "pyramidkv":              # SnapKV-계열: 질문-포함 prefill (ORIG_PREFILL 규약)
+                    elif m == "pyramidkv":              # SnapKV family: question-in-prefill (ORIG_PREFILL convention)
                         press = PyramidKVPress(compression_ratio=args.ratio)
-                    elif m == "dsc":                    # 원구현: readout = answer prefix 끝
+                    elif m == "dsc":                    # original impl: readout = end of answer prefix
                         sig = get_sig(True, True); press = dsc_press(sig, args.ratio, band)
-                    elif m == "dsc_qend":               # Arm A: readout = 질문 끝 (⊆ SnapKV 관측창)
+                    elif m == "dsc_qend":               # Arm A: readout = end of question (⊆ SnapKV observation window)
                         sig = get_sig(True, False); press = dsc_press(sig, args.ratio, band)
-                    elif m == "dsc_noq":                # Arm B: query-free 압축 (질문·프리픽스 모두 배제)
+                    elif m == "dsc_noq":                # Arm B: query-free compression (excludes question and prefix)
                         sig = get_sig(False, False); press = dsc_press(sig, args.ratio, band)
-                    elif m == "h2o_stream":             # 기존: query-aware, head-mean
+                    elif m == "h2o_stream":             # default variant: query-aware, head-mean
                         sig = get_sig(True, True, recv=True); press = h2o_press_from(sig, args.ratio)
-                    elif m == "h2o_perhead":            # head 입도만 다른 대조군 (원본 H2O와 동일 per-KV-head)
+                    elif m == "h2o_perhead":            # control differing only in head granularity (per-KV-head, as in original H2O)
                         sig = get_sig(True, True, recv_ph=True)
                         press = h2o_perhead_press_from(sig, args.ratio)
-                    elif m == "h2o":                    # 원본 충실 참조 — 전체 attention 필요, 짧은 컨텍스트 전용
+                    elif m == "h2o":                    # faithful reference impl — needs full attention, short contexts only
                         from h2o_press import H2OPress
                         press = H2OPress(compression_ratio=args.ratio)
                     else:
                         raise ValueError(m)
                     if m == "h2o":
-                        unpatch_eager()                 # H2OPress는 output[1] 실제 attention 필요 (≤8k만 가능)
+                        unpatch_eager()                 # H2OPress needs real attention in output[1] (feasible only <=8k)
                     else:
-                        patch_eager(capture_eager)      # 생성 스트리밍 eager (31.5k 메모리 안전)
+                        patch_eager(capture_eager)      # streaming eager for generation (memory-safe at 31.5k)
                     p_ctx, p_q = ctx, ques
-                    if m in ("snapkv_orig", "pyramidkv"):   # 원논문대로 질문이 프리필 끝(관측창)
+                    if m in ("snapkv_orig", "pyramidkv"):   # per original paper: question at prefill end (observation window)
                         p_ctx, p_q = ctx + ques, ""
                     try:
                         pred = pipe(p_ctx, question=p_q, answer_prefix=ANS_PREFIX, press=press,
@@ -228,7 +231,7 @@ def main():
                     sc = 1.0 if number in pred else 0.0
                     recs.append(dict(length=length, depth=depth, seed=seed, method=m,
                                      score=sc, city=city, pred=pred[:120],
-                                     readout=(sig or {}).get("readout")))   # 스코어링 시점 관측 범위 기록
+                                     readout=(sig or {}).get("readout")))   # record observation scope used for scoring
                 json.dump({"config": vars(args), "recs": recs}, open(out, "w"))
             print(f"[L{length} d{depth}] t={time.time()-t0:.0f}s recs={len(recs)}", flush=True)
     print(f"[done] {time.time()-t0:.0f}s -> {out}", flush=True)

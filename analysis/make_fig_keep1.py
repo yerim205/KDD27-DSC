@@ -1,9 +1,10 @@
 #!/usr/bin/env python
-"""keep-1% 확장 시각화 (CPU only). 단일 패널: LongBench macro vs budget.
-(2026-07-27: 사용자 요청으로 (b) margin 패널 제거, 'keep-1% cliff' → 'sharp performance
-drop'으로 변경 + 화살표를 붕괴하는 베이스라인 군집으로 이동.)
-30/20/10/5 = 논문 audited(Table 6 DSC/SnapKV, Table 3 margin), 1% = 2026-07-25 clean 4-shard run.
-keep1 파생 절대값이 shard 직접계산과 일치 검증됨 (Snap20.34/Pyr20.45/Chunk14.74/H2O25.84)."""
+"""keep-1% extension figure (CPU only). Single panel: LongBench macro vs budget.
+(2026-07-27: removed the (b) margin panel; renamed 'keep-1% cliff' to 'sharp performance
+drop' and moved the arrow to the collapsing baseline cluster.)
+30/20/10/5 = audited paper numbers (Table 6 DSC/SnapKV, Table 3 margin); 1% = 2026-07-25 clean 4-shard run.
+keep-1 derived absolute values verified to match direct per-shard computation
+(Snap 20.34 / Pyr 20.45 / Chunk 14.74 / H2O 25.84)."""
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt

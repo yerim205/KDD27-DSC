@@ -1,29 +1,29 @@
 #!/usr/bin/env python
 """
-Step 2 (v1) — LW-H2O 진화형: late-layer centered-semantic(core) + attention(보조) + Band-A recency.
+Step 2 (v1) — LW-H2O evolved variant: late-layer centered-semantic (core) + attention (auxiliary) + Band-A recency.
 
-설계 근거(layer_sweep.py, FINDINGS_layer_sweep):
-  - supporting 관측은 late-layer band(L20-34)에 집중, L0-19는 모든 query 신호 죽음(≈0.5).
-  - centering(anisotropy 제거)은 L24+에서만 스위치(그 아래선 무해~역효과).
-  - attention(attn_last)과 centered-rep(qrel_aniso)은 둘 다 semantic 관측 경로; attention이 조금 더 강함.
+Design rationale (layer_sweep.py, FINDINGS_layer_sweep):
+  - Supporting-token observability concentrates in the late-layer band (L20-34); in L0-19 all query signals are dead (≈0.5).
+  - Centering (anisotropy removal) only helps at L24+ (harmless to counterproductive below).
+  - attention (attn_last) and centered-rep (qrel_aniso) are both semantic observation paths; attention is slightly stronger.
 
-프레임(사용자 확정): 시맨틱 유지. core = centered-representation semantic(SnapKV가 안 하는 것 = novelty),
-  attention = 보조(anisotropy 안 타는 semantic 관측). Band-A = recency(semantic 죽는 곳은 구조 신호).
+Framing (user-confirmed): stay semantic. core = centered-representation semantic (what SnapKV does not do = novelty),
+  attention = auxiliary (semantic observation unaffected by anisotropy). Band-A = recency (structural signal where semantics die).
 
-per-layer 점수(클수록 keep):
-  Band-A (l < L_LO)        : position ramp (recency; 뒤쪽 keep)   ← 순수 구조, SnapKV 아님
+per-layer score (higher = keep):
+  Band-A (l < L_LO)        : position ramp (recency; keep the tail)   ← purely structural, not SnapKV
   SEM-band (l >= L_LO)     : rank(qrel_center_l) + lam * rank(attn_last_l)
                              qrel_center = centered(l>=CENTER_MIN) else raw
-sink/recent 보호는 PrecomputedScorePress가 공통 부여.
+sink/recent protection is applied uniformly by PrecomputedScorePress.
 
-Ablation (세 기여 격리):
-  lwh2o        = 위 전부 (v1)
-  lw_noattn    = lam=0            → attention 보조 기여 격리
-  lw_noband    = 전 layer 결합    → layer-focus(Band-A recency) 기여 격리
-  lw_nocenter  = 항상 raw qrel    → centering 기여 격리
-비교군: full / snapkv(=이겨야 할 것) / qrel_aniso(우리 이전) / qattn(순수 attention).
+Ablation (isolating the three contributions):
+  lwh2o        = all of the above (v1)
+  lw_noattn    = lam=0            → isolates the auxiliary attention contribution
+  lw_noband    = combine all layers → isolates the layer-focus (Band-A recency) contribution
+  lw_nocenter  = always raw qrel  → isolates the centering contribution
+Baselines: full / snapkv (= the one to beat) / qrel_aniso (our previous method) / qattn (pure attention).
 
-출력: results/gate3_lwh2o.json / .txt
+Output: results/gate3_lwh2o.json / .txt
 """
 import argparse, json, os, sys, time
 from collections import defaultdict
@@ -53,16 +53,16 @@ from transformers.models.qwen3.modeling_qwen3 import repeat_kv           # noqa:
 import transformers.models.llama.modeling_llama as lmod                   # noqa: E402
 import transformers.models.mistral.modeling_mistral as mmod               # noqa: E402
 
-# ---- eager attention 스트리밍 캡처(마지막 readout 행만 layer별) — output_attentions OOM 회피 ----
-# 주의: 모듈 네임스페이스별 패치 — 미등록 아키텍처는 조용한 no-op(캡처 안 됨)이므로
-# 새 모델 계열 추가 시 반드시 여기 등록할 것.
+# ---- eager attention streaming capture (last readout row only, per layer) — avoids output_attentions OOM ----
+# Note: patching is per module namespace — unregistered architectures are a silent no-op (nothing captured),
+# so any new model family must be registered here.
 _CAP = {"on": False}
 _PATCH_MODS = (q3, lmod, mmod)
 _ORIG_EAGER = {id(m): m.eager_attention_forward for m in _PATCH_MODS}
 
 
 def patch_eager(fn):
-    """qwen3·llama·mistral eager attention을 fn으로 패치 (모델-일반 캡처)."""
+    """Patch qwen3/llama/mistral eager attention with fn (model-general capture)."""
     for m in _PATCH_MODS:
         m.eager_attention_forward = fn
 
@@ -73,13 +73,13 @@ def unpatch_eager():
 
 
 def capture_eager(module, query, key, value, attention_mask, scaling, dropout=0.0, **kw):
-    """eager와 수치 동일한 attn_output(query-chunk)만 계산. _CAP['on']이면 readout행→ctx attention을
-       layer별로 캡처(heads 평균). attn_weights 전체는 저장 안 함(메모리 안전)."""
+    """Compute only attn_output (query-chunked), numerically identical to eager. If _CAP['on'], capture the
+       readout row→ctx attention per layer (mean over heads). Full attn_weights are never stored (memory-safe)."""
     key_states = repeat_kv(key, module.num_key_value_groups)
     value_states = repeat_kv(value, module.num_key_value_groups)
     B, Hq, S, d = query.shape
-    Skey = key_states.shape[2]                       # 캐시 decode 시 Skey = past+S (prefill이면 =S)
-    past = Skey - S                                  # 쿼리 절대 위치 오프셋 (prefill:0)
+    Skey = key_states.shape[2]                       # cached decode: Skey = past+S (prefill: =S)
+    past = Skey - S                                  # absolute query position offset (prefill: 0)
     out = torch.empty_like(query)
     cap = _CAP if _CAP.get("on") else None
     sw = getattr(module, "sliding_window", None)
@@ -89,7 +89,7 @@ def capture_eager(module, query, key, value, attention_mask, scaling, dropout=0.
         q1 = min(q0 + CH, S)
         qb = query[:, :, q0:q1, :]
         scores = torch.matmul(qb, key_states.transpose(2, 3)) * scaling
-        rows = torch.arange(q0, q1, device=query.device) + past   # 절대 위치 = past+local
+        rows = torch.arange(q0, q1, device=query.device) + past   # absolute position = past+local
         bad = kidx[None, :] > rows[:, None]
         if sw is not None:
             bad = bad | (kidx[None, :] <= rows[:, None] - sw)
@@ -99,18 +99,18 @@ def capture_eager(module, query, key, value, attention_mask, scaling, dropout=0.
         if cap is not None and q0 <= S - 1 < q1:
             cap["last_by_layer"][module.layer_idx] = w[0, :, (S - 1) - q0, :].float().mean(0).cpu()
         if cap is not None and cap.get("qlo") is not None and q1 > cap["qlo"]:
-            lo = max(cap["qlo"], q0)                    # 질문 행 관측창 누적 (snapkv_q용)
+            lo = max(cap["qlo"], q0)                    # accumulate question-row observation window (for snapkv_q)
             seg = w[0, :, lo - q0:q1 - q0, :].float().mean(0).sum(0).cpu()
             acc = cap["obs_by_layer"].get(module.layer_idx)
             cap["obs_by_layer"][module.layer_idx] = seg if acc is None else acc + seg
-        if cap is not None and cap.get("recv"):         # H2O: 전 query 행 누적 attention(=heavy-hitter), 메모리 안전
+        if cap is not None and cap.get("recv"):         # H2O: attention accumulated over all query rows (=heavy-hitter), memory-safe
             seg_all = w[0].float().mean(0).sum(0).cpu()  # mean heads, sum all q rows in chunk → (Skey,)
             acc = cap["recv_by_layer"].get(module.layer_idx)
             cap["recv_by_layer"][module.layer_idx] = seg_all if acc is None else acc + seg_all
-        if cap is not None and cap.get("recv_ph"):      # H2O per-head: query-head를 KV군 내 평균 → (nkv, Skey)
-            grp = module.num_key_value_groups            # 원본 H2O의 per-head heavy-hitter 보존
+        if cap is not None and cap.get("recv_ph"):      # H2O per-head: average query heads within each KV group → (nkv, Skey)
+            grp = module.num_key_value_groups            # preserves original H2O's per-head heavy-hitter
             ph = w[0].float().sum(1)                     # sum all q rows in chunk → (Hq, Skey)
-            ph = ph.view(ph.shape[0] // grp, grp, -1).mean(1).cpu()   # repeat_kv 순서 = [kv0×grp, kv1×grp, ...]
+            ph = ph.view(ph.shape[0] // grp, grp, -1).mean(1).cpu()   # repeat_kv order = [kv0×grp, kv1×grp, ...]
             acc = cap["recv_ph_by_layer"].get(module.layer_idx)
             cap["recv_ph_by_layer"][module.layer_idx] = ph if acc is None else acc + ph
         del scores, w
@@ -119,7 +119,7 @@ def capture_eager(module, query, key, value, attention_mask, scaling, dropout=0.
 REASONING = ["2wikimqa", "hotpotqa", "musique"]
 OTHER = ["multifieldqa_en"]
 LW = ["lwh2o", "lw_noattn", "lw_noband", "lw_nocenter"]
-OURS_RAW = ["qrel_aniso", "qattn"]     # 단일 신호 비교군(레이어 직접 주입)
+OURS_RAW = ["qrel_aniso", "qattn"]     # single-signal baselines (scores injected directly per layer)
 
 
 def q_suffix(tok, ctx):
@@ -132,7 +132,7 @@ def q_suffix(tok, ctx):
 
 
 def rank_norm(x):
-    """per-layer 점수를 [0,1] rank로 (높을수록 keep). x:(S,) tensor."""
+    """Rank-normalize a per-layer score to [0,1] (higher = keep). x:(S,) tensor."""
     order = x.argsort()
     ranks = torch.empty_like(order)
     ranks[order] = torch.arange(x.numel(), device=x.device)
@@ -142,10 +142,10 @@ def rank_norm(x):
 @torch.no_grad()
 def per_layer_signals(model, tok, ctx, ques, ans_prefix, max_ctx, phi=None, obs=False, attn_only=False,
                       recv=False, recv_ph=False):
-    """[context+question] 1-forward로 per-layer qrel_raw/qrel_aniso/attn_last(모두 context 토큰).
-       attention은 eager 스트리밍 캡처(readout 행)로 OOM 회피 — 스코어링 forward에만 패치, 즉시 원복.
-       phi(d×d, 스펙트럼 정화 투영)가 주어지면 align_mass[l] = cos(Φh,Φh_r)·‖Φh‖ 도 계산.
-       attn_only=True(DSC 전용): hidden states 미저장·qrel/aniso 미계산 → attn_last만(31500 메모리·속도 최적)."""
+    """One forward over [context+question] → per-layer qrel_raw/qrel_aniso/attn_last (all over context tokens).
+       Attention uses eager streaming capture (readout row) to avoid OOM — patched only for the scoring forward, restored right after.
+       If phi (d×d spectral-purification projection) is given, also computes align_mass[l] = cos(Φh,Φh_r)·‖Φh‖.
+       attn_only=True (DSC-only): skip hidden states and qrel/aniso → attn_last only (memory/speed optimum at 31500)."""
     dev = model.device
     cids = context_ids(tok, ctx, max_ctx)
     qtxt = ques + q_suffix(tok, ctx) + ans_prefix
@@ -168,7 +168,7 @@ def per_layer_signals(model, tok, ctx, ques, ans_prefix, max_ctx, phi=None, obs=
     nq = full.shape[1] - Sctx
     raw, aniso, attn, am = {}, {}, {}, {}
     for l in range(NL):
-        attn[l] = lastL[l][:Sctx]                                            # readout행→ctx (캡처, hidden 무관)
+        attn[l] = lastL[l][:Sctx]                                            # readout row→ctx (captured, hidden-independent)
         if attn_only:
             continue
         H = out.hidden_states[l + 1][0].float()
@@ -182,23 +182,23 @@ def per_layer_signals(model, tok, ctx, ques, ans_prefix, max_ctx, phi=None, obs=
     del out; torch.cuda.empty_cache()
     ret = {"qrel_raw": raw, "qrel_aniso": aniso, "attn_last": attn, "align_mass": am,
            "Sctx": Sctx, "NL": NL}
-    # readout 출처 기록 — 스코어링 시점에 무엇을 봤는지를 결과 아티팩트에 남겨 논문 서술과의 불일치를 차단.
+    # Record readout provenance — log what scoring saw into the result artifact to prevent mismatch with the paper narrative.
     ret["readout"] = {"tok_id": int(qids[-1]), "tok": tok.decode(qids[-1:]),
                       "tail": tok.decode(qids[-24:]), "n_query_tokens": int(qids.shape[0]),
                       "saw_question": bool(ques), "saw_ans_prefix": bool(ans_prefix), "Sctx": Sctx}
     if obs:
-        ret["attn_obs"] = {l: (v[:Sctx] / max(nq, 1)) for l, v in obsL.items()}   # 질문행 평균→ctx열
+        ret["attn_obs"] = {l: (v[:Sctx] / max(nq, 1)) for l, v in obsL.items()}   # question-row mean→ctx columns
     if recv:
-        ret["attn_recv"] = {l: recvL[l][:Sctx] for l in recvL}                    # H2O: 전 행 누적 attention→ctx열
+        ret["attn_recv"] = {l: recvL[l][:Sctx] for l in recvL}                    # H2O: attention summed over all rows→ctx columns
     if recv_ph:
         ret["attn_recv_ph"] = {l: recvPH[l][:, :Sctx] for l in recvPH}            # H2O per-head: (nkv, Sctx)
     return ret
 
 
 def build_lw_scores(sig, variant, L_LO, CENTER_MIN, lam):
-    """banded 결합 → layer_scores dict {l: (1,Sctx)}."""
+    """Banded combination → layer_scores dict {l: (1,Sctx)}."""
     NL, Sctx = sig["NL"], sig["Sctx"]
-    pos_ramp = (torch.arange(Sctx).float() / max(Sctx - 1, 1))    # recency(뒤쪽 keep)
+    pos_ramp = (torch.arange(Sctx).float() / max(Sctx - 1, 1))    # recency (keep the tail)
     band_all = (variant == "lw_noband")
     use_attn = (variant != "lw_noattn")
     force_raw = (variant == "lw_nocenter")
@@ -243,9 +243,9 @@ def main():
     ap.add_argument("--docs_per_task", type=int, default=20)
     ap.add_argument("--max_ctx", type=int, default=8000)
     ap.add_argument("--recent_frac", type=float, default=0.25)
-    ap.add_argument("--L_LO", type=int, default=20, help="Band-A 경계(이 미만은 recency)")
-    ap.add_argument("--CENTER_MIN", type=int, default=24, help="이 이상 layer만 centering")
-    ap.add_argument("--lam", type=float, default=1.0, help="attention 보조 가중")
+    ap.add_argument("--L_LO", type=int, default=20, help="Band-A boundary (layers below use recency)")
+    ap.add_argument("--CENTER_MIN", type=int, default=24, help="apply centering only at layers >= this")
+    ap.add_argument("--lam", type=float, default=1.0, help="auxiliary attention weight")
     ap.add_argument("--device", default="cuda:0")
     ap.add_argument("--out", default="results/gate3_lwh2o.json")
     args = ap.parse_args()
@@ -256,7 +256,7 @@ def main():
     methods = args.methods.split(",")
     ratios = [float(x) for x in args.ratios.split(",")]
     need_sig = any(m in (LW + OURS_RAW) for m in methods)
-    # 우리 신호(attention 포함) 계산 위해 eager 필요
+    # eager attention required to compute our signals (incl. attention capture)
     attn_impl = "eager"
 
     print(f"[load] {args.model} attn={attn_impl} methods={methods} ratios={ratios} "
@@ -331,14 +331,14 @@ def main():
         return "\n".join(L)
 
     rea = [r for r in recs if r["task"] in REASONING]
-    rep = [f"Gate3 v1 — LW-H2O 진화형. L_LO={args.L_LO} CENTER_MIN={args.CENTER_MIN} lam={args.lam} recent_frac={args.recent_frac}",
+    rep = [f"Gate3 v1 — LW-H2O evolved variant. L_LO={args.L_LO} CENTER_MIN={args.CENTER_MIN} lam={args.lam} recent_frac={args.recent_frac}",
            table("REASONING (2wiki/hotpot/musique)", rea)]
     for task in tasks:
         rep.append(table(task, [r for r in recs if r["task"] == task]))
     rep += ["",
-            "[ablation] lwh2o vs lw_noattn=attention보조 / vs lw_noband=layer-focus / vs lw_nocenter=centering.",
-            "[핵심] lwh2o가 snapkv를 hotpot에서 이기고 reasoning aggregate에서 넘으면 v1 성립.",
-            "        각 ablation이 lwh2o보다 낮아야 세 기여가 격리 증명됨."]
+            "[ablation] lwh2o vs lw_noattn=attention aux / vs lw_noband=layer-focus / vs lw_nocenter=centering.",
+            "[key] v1 holds if lwh2o beats snapkv on hotpot and exceeds it on the reasoning aggregate.",
+            "        each ablation must score below lwh2o to prove the three contributions are isolated."]
     txt = "\n".join(rep); print(txt, flush=True)
     (out.with_suffix(".txt")).write_text(txt)
     json.dump({"config": vars(args), "recs": recs}, open(out, "w"))

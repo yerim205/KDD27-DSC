@@ -1,21 +1,23 @@
 #!/usr/bin/env python
-"""Purified Semantic Mass — "attention이 아니라 내용으로 잡는다" (교수님 해석2 정면 답).
+"""Purified Semantic Mass — select tokens by content rather than attention (direct test of interpretation-2).
 
-Φ = unembedding 스펙트럼의 edge(고빈도 오염 subspace) 제거 투영 (EmbedFilter식, τ=기본2):
-  W_U^T W_U = V Σ² V^T (4096², eigh) → log σ가 평균±τ·std 밖인 edge 방향 제거: Φ = I − Σ_edge v v^T.
-신호 (semantic band L∈AutoBand-계열 [23..28], rank-mean):
-  mass       = ‖Φ h_i‖                      (정화된 의미 내용의 질량 — attention 불사용)
-  align      = cos(Φh_i, Φh_readout)         (정화 표현의 질문 정렬)
+Φ = projection removing the edge (high-frequency contaminated subspace) of the unembedding
+spectrum (EmbedFilter-style, default τ=2):
+  W_U^T W_U = V Σ² V^T (4096², eigh) → drop edge directions with log σ outside mean±τ·std: Φ = I − Σ_edge v v^T.
+Signals (semantic band L∈AutoBand family [23..28], rank-mean):
+  mass       = ‖Φ h_i‖                      (mass of purified semantic content — no attention used)
+  align      = cos(Φh_i, Φh_readout)         (query alignment of the purified representation)
   align_mass = align × mass
-  raw_norm   = ‖h_i‖                         (정화 없는 대조 — 정화 효과 격리)
-  s          = bandmean attention            (현 method baseline)
+  raw_norm   = ‖h_i‖                         (unpurified control — isolates the purification effect)
+  s          = bandmean attention            (current method baseline)
 
-★사전 등록 판정 기준 (소표본 함정 방지):
-  성공 = (a) align_mass/mass 단독 bridge AUC가 s(≈0.77) 근접 이상, 또는
-         (b) 상보성: attention 하위 50% 토큰 내 제한 AUC(m, sup)가 CI로 0.5 배제 + missed-recall이
-             random(≈0.2) 대비 유의 상승, 또는 (c) 결합 rank(s)+rank(m)의 ΔAUC 유의 양수.
-  실패 = 셋 다 아님 → 즉시 닫고 "표현 정화 3중(centering→whitening→스펙트럼) 검증 완료" negative 수록.
-하네스: hotpot bridge40+comp15 (axis2 재활용). 출력: results/purified_mass.txt / .json
+★Pre-registered decision criteria (guards against small-sample traps):
+  Success = (a) align_mass/mass alone reaches bridge AUC near or above s(≈0.77), or
+         (b) complementarity: restricted AUC(m, sup) within bottom-50%-attention tokens
+             excludes 0.5 by CI + missed-recall significantly above
+             random(≈0.2), or (c) combined rank(s)+rank(m) gives significantly positive ΔAUC.
+  Failure = none of the three → close and record negative: "triple representation purification (centering→whitening→spectral) verified".
+Harness: hotpot bridge40+comp15 (reuses the axis-2 probe). Output: results/purified_mass.txt / .json
 """
 import json, re, sys
 from pathlib import Path
@@ -42,10 +44,10 @@ def rank_norm(x):
 
 @torch.no_grad()
 def build_phi(model, tau):
-    """unembedding 스펙트럼 edge 제거 투영 Φ (d×d)."""
+    """Projection Φ (d×d) removing the edge of the unembedding spectrum."""
     W = model.lm_head.weight.detach().float()          # (V, d)
     G = W.T @ W                                        # (d, d)
-    evals, V = torch.linalg.eigh(G)                    # 오름차순
+    evals, V = torch.linalg.eigh(G)                    # ascending order
     sv = torch.sqrt(evals.clamp_min(1e-12))
     ls = torch.log(sv)
     mu, sd = ls.mean(), ls.std()
@@ -108,7 +110,7 @@ def main():
 
     SIG = ["s", "mass", "align", "align_mass", "raw_norm", "comb"]
     cells = {v: {"bridge": [], "comparison": []} for v in SIG}          # AUC(supNA vs non)
-    comp_low = {v: {"bridge": [], "comparison": []} for v in ["mass", "align_mass", "raw_norm"]}  # 제한 AUC(s 하위50%)
+    comp_low = {v: {"bridge": [], "comparison": []} for v in ["mass", "align_mass", "raw_norm"]}  # restricted AUC (bottom 50% of s)
     missed_rec = {v: {"bridge": [], "comparison": []} for v in ["mass", "align_mass"]}            # missed-recall
     delta_comb = {"bridge": [], "comparison": []}                        # AUC(comb)−AUC(s) paired
     nb = nc = 0
@@ -147,13 +149,13 @@ def main():
         for v in SIG:
             cells[v][typ].append(auc(sig[v][sel], lab))
         delta_comb[typ].append(auc(sig["comb"][sel], lab) - auc(sig["s"][sel], lab))
-        # 상보성 1: attention 하위 50% 토큰 내 제한 AUC
+        # Complementarity 1: restricted AUC within bottom-50%-attention tokens
         low = sig["s"] < np.median(sig["s"])
         sel_low = sel & low
         if supNA[sel_low].sum() >= 1 and (~supNA & sel_low).sum() >= 1:
             for v in ["mass", "align_mass", "raw_norm"]:
                 comp_low[v][typ].append(auc(sig[v][sel_low], supNA[sel_low]))
-        # 상보성 2: s top-20%가 놓친 supporting을 m top-20%가 잡는 비율
+        # Complementarity 2: fraction of supporting tokens missed by s top-20% but caught by m top-20%
         K = max(int(n * 0.2), 1)
         s_top = set(np.argsort(-sig["s"])[:K].tolist())
         missed = [j for j in np.where(supNA)[0] if j not in s_top]
@@ -170,23 +172,23 @@ def main():
         sg = "*" if (not np.isnan(lo) and (lo > 0.5 or hi < 0.5)) else " "
         return f"{m:.3f} [{lo:.3f},{hi:.3f}]{sg}"
     L = [f"Purified Semantic Mass — tau={args.tau}, band={BAND}. bridge={nb} comparison={nc}",
-         "판정(사전등록): (a)단독 AUC≈s 이상 (b)제한AUC(s하위50%)>0.5유의+missed-recall>0.2유의 (c)결합Δ유의+ 중 하나.",
-         "", "== 단독 AUC (supporting 답제외 vs non) ==",
+         "Decision (pre-registered): one of (a) standalone AUC >= s, (b) restricted AUC (bottom 50% of s) > 0.5 signif. + missed-recall > 0.2 signif., (c) combined delta signif. positive.",
+         "", "== Standalone AUC (supporting excl. answer vs non) ==",
          f"{'signal':<12} {'bridge':^24} {'comparison':^24}"]
     out = {}
     for v in SIG:
         out[v] = {t: dict(zip(["auc", "lo", "hi", "n"], boot_ci(cells[v][t]))) for t in ["bridge", "comparison"]}
         L.append(f"{v:<12} {fmt(cells[v]['bridge']):^24} {fmt(cells[v]['comparison']):^24}")
-    L += ["", "== 상보성 1: attention 하위 50% 토큰 내 제한 AUC (0.5 배제 = attention 사각지대 관측) =="]
+    L += ["", "== Complementarity 1: restricted AUC within bottom-50%-attention tokens (CI excluding 0.5 = attention blind spot observed) =="]
     for v in ["mass", "align_mass", "raw_norm"]:
         L.append(f"{v:<12} {fmt(comp_low[v]['bridge']):^24} {fmt(comp_low[v]['comparison']):^24}")
-    L += ["", "== 상보성 2: s@20%가 놓친 supporting의 m@20% recall (random≈0.2) =="]
+    L += ["", "== Complementarity 2: m@20% recall of supporting tokens missed by s@20% (random≈0.2) =="]
     for v in ["mass", "align_mass"]:
         b = boot_ci(missed_rec[v]["bridge"]); c = boot_ci(missed_rec[v]["comparison"])
         sb = "*" if (not np.isnan(b[1]) and b[1] > 0.2) else " "
         sc = "*" if (not np.isnan(c[1]) and c[1] > 0.2) else " "
         L.append(f"{v:<12} bridge {b[0]:.3f} [{b[1]:.3f},{b[2]:.3f}]{sb}   comp {c[0]:.3f} [{c[1]:.3f},{c[2]:.3f}]{sc}")
-    L += ["", "== 결합 ΔAUC: (rank(s)+rank(align_mass)) − s  (paired, 양수+CI0배제=상한 돌파) =="]
+    L += ["", "== Combined ΔAUC: (rank(s)+rank(align_mass)) − s  (paired, positive with CI excluding 0 = breaks the s ceiling) =="]
     for t in ["bridge", "comparison"]:
         m, lo, hi, ne = boot_ci(delta_comb[t])
         sg = "*" if (not np.isnan(lo) and (lo > 0 or hi < 0)) else " "

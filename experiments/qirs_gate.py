@@ -1,21 +1,24 @@
 #!/usr/bin/env python
-"""QIRS (Question-Induced Representation Shift) — attention weight를 쓰지 않는 의미론적 계산 신호.
+"""QIRS (Question-Induced Representation Shift) — a semantic computation signal that uses no attention weights.
 
-직관: multi-hop 중간 토큰은 readout이 직접 안 봐도(attention 사각지대) 질문 조건 하에선 그 토큰의
-내부 처리(표현)가 달라진다 — 연산이 경유하니까. 그 변조량 = 네트워크 전체를 통과한 query-관련성.
+Intuition: a multi-hop intermediate token may never be attended to directly by the readout
+(attention blind spot), yet conditioning on the question changes how the token is processed
+internally (its representation) — computation routes through it. That modulation amount =
+query-relevance accumulated through the whole network.
 
-계산 (confound 차단 설계):
-  seq_q = [질문 프리픽스 ⊕ ctx],  seq_r = [같은 토큰길이의 generic-질문 프리픽스 ⊕ ctx]
-  (동일 길이·동일 위치 → RoPE 위치효과·anisotropy·프리픽스 일반효과가 공통모드로 상쇄)
-  qirs_cos_i = mean_{L∈band} rank(1 − cos(h_i^{(L)}(seq_q), h_i^{(L)}(seq_r)))   ← primary (사전등록)
-  qirs_abs   = ‖Δh‖,  qirs_rel = ‖Δh‖/‖h_r‖                                       ← 탐색용(참고만)
+Computation (designed to block confounds):
+  seq_q = [question prefix ⊕ ctx],  seq_r = [generic-question prefix of equal token length ⊕ ctx]
+  (equal length, identical positions → RoPE positional effects, anisotropy, and generic prefix
+   effects cancel as common mode)
+  qirs_cos_i = mean_{L∈band} rank(1 − cos(h_i^{(L)}(seq_q), h_i^{(L)}(seq_r)))   ← primary (pre-registered)
+  qirs_abs   = ‖Δh‖,  qirs_rel = ‖Δh‖/‖h_r‖                                       ← exploratory (reference only)
 
-★사전등록 판정 (PSM과 동일 기준, primary=qirs_cos만으로 판정):
-  (a) 단독 AUC ≥ s(bandmean attn)          — 정보용(기대 안 함)
-  (b) 상보성: attn 하위50% 제한 AUC CI>0.5 & missed-recall CI>0.2
-  (c) 결합 ΔAUC (rank(s)+rank(qirs_cos) − s) 유의 양수
-  (b) 또는 (c) 통과 → F1 게이트(gate11)로. 단 PSM 교훈: AUC 통과≠F1 전이, 최종 판정은 F1.
-하네스: hotpot bridge40+comp15. 출력: results/qirs_gate.txt / .json
+Pre-registered decision rule (same criteria as PSM; decided on primary=qirs_cos only):
+  (a) standalone AUC ≥ s(bandmean attn)          — informational only (not expected)
+  (b) complementarity: AUC restricted to bottom-50% attn, CI>0.5 & missed-recall CI>0.2
+  (c) combined ΔAUC (rank(s)+rank(qirs_cos) − s) significantly positive
+  Pass (b) or (c) → proceed to F1 gate (gate11). PSM lesson: AUC pass ≠ F1 transfer; final call is F1.
+Harness: hotpot bridge40+comp15. Output: results/qirs_gate.txt / .json
 """
 import json, re, sys
 from pathlib import Path
@@ -38,7 +41,7 @@ GENERIC_Q = "What is this passage generally about?"
 
 
 def make_prefixes(tok, question):
-    """특정질문/generic 프리픽스를 같은 토큰 길이로 (짧은 쪽 앞에 filler 패딩)."""
+    """Build question-specific/generic prefixes of equal token length (pad the shorter one at the front with a filler)."""
     tmpl = "Question: {q}\nRead the context with this question in mind.\nContext:\n"
     qp = tok.encode(tmpl.format(q=question), add_special_tokens=False)
     rp = tok.encode(tmpl.format(q=GENERIC_Q), add_special_tokens=False)
@@ -52,7 +55,7 @@ def make_prefixes(tok, question):
 
 @torch.no_grad()
 def qirs_signals(model, tok, question, ctx_ids, rel_idx):
-    """2-forward 차분: band layer별 (1−cos), ‖Δ‖, ‖Δ‖/‖h_r‖ → rank-mean."""
+    """Two-forward difference: per band layer (1−cos), ‖Δ‖, ‖Δ‖/‖h_r‖ → rank-mean."""
     dev = model.device
     qp, rp = make_prefixes(tok, question)
     P = len(qp)
@@ -130,9 +133,9 @@ def main():
         supNA = sup & ~ans
         if supNA.sum() < 2:
             continue
-        # s: 기존 bandmean attention (templated prompt, readout행)
+        # s: baseline bandmean attention (templated prompt, readout row)
         s, _ = band_signals(model, prompt_ids, ctx_idx)
-        # qirs: context 블록 추출 (연속 span 가정, rel_idx로 정렬)
+        # qirs: extract context block (assumes contiguous span; aligned via rel_idx)
         lo, hi = min(ctx_idx), max(ctx_idx)
         ctx_ids = prompt_ids[0, lo:hi + 1].tolist()
         rel_idx = np.array(ctx_idx) - lo
@@ -162,21 +165,21 @@ def main():
         m, lo, hi, ne = boot_ci(vals)
         sg = "*" if (not np.isnan(lo) and (lo > ref or hi < ref)) else " "
         return f"{m:.3f} [{lo:.3f},{hi:.3f}]{sg}"
-    L = [f"QIRS gate — 질문-유도 표현 변화(attention weight 불사용). bridge={nb} comparison={nc}, band={BAND}",
-         "primary=qirs_cos (사전등록). generic-질문 동일길이 프리픽스로 위치/anisotropy/프리픽스효과 상쇄.",
-         "", "== 단독 AUC (supporting 답제외 vs non) ==",
+    L = [f"QIRS gate — question-induced representation shift (no attention weights). bridge={nb} comparison={nc}, band={BAND}",
+         "primary=qirs_cos (pre-registered). Equal-length generic-question prefix cancels position/anisotropy/prefix effects.",
+         "", "== Standalone AUC (supporting, answer-excluded vs non) ==",
          f"{'signal':<10} {'bridge':^24} {'comparison':^24}"]
     for v in SIG:
         L.append(f"{v:<10} {fmt(cells[v]['bridge']):^24} {fmt(cells[v]['comparison']):^24}")
-    L += ["", "== 상보성1: attn 하위50% 제한 AUC =="]
+    L += ["", "== Complementarity 1: AUC restricted to bottom-50% attn =="]
     for v in comp_low:
         L.append(f"{v:<10} {fmt(comp_low[v]['bridge']):^24} {fmt(comp_low[v]['comparison']):^24}")
-    L += ["", "== 상보성2: s@20% 놓친 supporting의 qirs_cos@20% recall (random≈0.2) =="]
+    L += ["", "== Complementarity 2: qirs_cos@20% recall of supporting tokens missed by s@20% (random≈0.2) =="]
     b = boot_ci(missed_rec["qirs_cos"]["bridge"]); c = boot_ci(missed_rec["qirs_cos"]["comparison"])
     sb = "*" if (not np.isnan(b[1]) and b[1] > 0.2) else " "
     sc = "*" if (not np.isnan(c[1]) and c[1] > 0.2) else " "
     L.append(f"qirs_cos   bridge {b[0]:.3f} [{b[1]:.3f},{b[2]:.3f}]{sb}   comp {c[0]:.3f} [{c[1]:.3f},{c[2]:.3f}]{sc}")
-    L += ["", "== 결합 ΔAUC: (rank(s)+rank(qirs_cos)) − s (paired) =="]
+    L += ["", "== Combined ΔAUC: (rank(s)+rank(qirs_cos)) − s (paired) =="]
     for t in ["bridge", "comparison"]:
         m, lo, hi, ne = boot_ci(delta_comb[t])
         sg = "*" if (not np.isnan(lo) and (lo > 0 or hi < 0)) else " "

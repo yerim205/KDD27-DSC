@@ -1,11 +1,11 @@
 #!/usr/bin/env python
-"""LongBench 전체(21 task) × keep30%(cr=0.7) 벤치 — Influence-KV(fisher_self_gv) vs baselines.
+"""Full LongBench (21 tasks) x keep30% (cr=0.7) benchmark — Influence-KV (fisher_self_gv) vs baselines.
 
-공식 LongBench 프롬프트/maxlen (kvpress create_huggingface_dataset.py = THUDM/LongBench pred.py).
-- sdpa methods: full, fisher_self_gv(우리 최종), kvzip, kvzip_plus, snapkv, keydiff, random
-- eager method : h2o (faithful H2OPress, attention 필요) — 별도 job
-fisher 계열은 PrecomputedScorePress로 주입(per layer/head rank-norm top-(1-cr)).
-task별 공식 메트릭(dataset2metric) + 분류 task는 all_classes 전달. 결과 incremental 저장.
+Official LongBench prompts/maxlen (kvpress create_huggingface_dataset.py = THUDM/LongBench pred.py).
+- sdpa methods: full, fisher_self_gv (our final method), kvzip, kvzip_plus, snapkv, keydiff, random
+- eager method : h2o (faithful H2OPress, needs attention weights) — run as a separate job
+fisher-family scores are injected via PrecomputedScorePress (per layer/head rank-norm top-(1-cr)).
+Per-task official metric (dataset2metric); classification tasks pass all_classes. Results saved incrementally.
 """
 import argparse, json, os, sys, time
 from collections import defaultdict
@@ -41,7 +41,7 @@ def context_ids(tokenizer, ctx, max_ctx):
     ids = tokenizer.encode(text, return_tensors="pt", add_special_tokens=False)[0]
     return ids[:max_ctx]
 
-# ---- 공식 LongBench config (THUDM/LongBench pred.py) ----
+# ---- Official LongBench config (THUDM/LongBench pred.py) ----
 CTX_PREFIX = {
     "narrativeqa": "You are given a story, which can be either a novel or a movie script, and a question. Answer the question asconcisely as you can, using a single phrase if possible. Do not provide any explanation.\n\nStory: {context}\n\nNow, answer the question based on the story asconcisely as you can, using a single phrase if possible. Do not provide any explanation.\n\n",
     "qasper": 'You are given a scientific article and a question. Answer the question as concisely as you can, using a single phrase or sentence if possible. If the question cannot be answered based on the information in the article, write "unanswerable". If the question is a yes/no question, answer "yes", "no", or "unanswerable". Do not provide any explanation.\n\nArticle: {context}\n\n Answer the question based on the above article as concisely as you can, using a single phrase or sentence if possible. If the question cannot be answered based on the information in the article, write "unanswerable". If the question is a yes/no question, answer "yes", "no", or "unanswerable". Do not provide any explanation.\n\n',
@@ -127,11 +127,11 @@ def main():
     ap.add_argument("--tasks", default=",".join(ALL_TASKS))
     ap.add_argument("--docs_per_task", type=int, default=200)
     ap.add_argument("--cr", type=float, default=0.7)
-    ap.add_argument("--ratios", default=None, help="여러 cr 콤마구분(예 0.7,0.9). gv scoring 공유. 미지정시 --cr 사용")
-    ap.add_argument("--budgets", default=None, help="절대 budget(토큰) 콤마구분(예 9450,3150). baseline과 동일 의미: keep min(seq,budget), seq<=budget면 압축X. 지정시 --ratios 무시")
+    ap.add_argument("--ratios", default=None, help="Comma-separated list of cr values (e.g. 0.7,0.9); gv scoring is shared across them. Defaults to --cr if unset")
+    ap.add_argument("--budgets", default=None, help="Comma-separated absolute token budgets (e.g. 9450,3150). Same semantics as baselines: keep min(seq,budget); no compression if seq<=budget. Overrides --ratios")
     ap.add_argument("--methods", default="fisher_self_gv")
-    ap.add_argument("--max_ctx", type=int, default=31500)   # baseline 프로토콜(31500) 일치; gv는 lowmem 경로
-    ap.add_argument("--recent_frac", type=float, default=0.25)   # H2O식 recency 보호(baseline과 공정); 0.25 robust
+    ap.add_argument("--max_ctx", type=int, default=31500)   # matches baseline protocol (31500); gv uses the lowmem path
+    ap.add_argument("--recent_frac", type=float, default=0.25)   # H2O-style recency protection (fair vs baselines); 0.25 robust
     ap.add_argument("--device", default="cuda:0")
     ap.add_argument("--out", default="results/longbench_full.json")
     args = ap.parse_args()
@@ -152,7 +152,7 @@ def main():
     pad_id = tokenizer.pad_token_id or tokenizer.eos_token_id
 
     recs = []
-    if out.exists():            # resume: 이미 끝난 (task,idx,method) 건너뜀
+    if out.exists():            # resume: skip already-finished (task,idx,method) entries
         try:
             recs = json.load(open(out)).get("recs", [])
             print(f"[resume] {len(recs)} existing recs", flush=True)
@@ -160,7 +160,7 @@ def main():
             recs = []
     budgets = [int(x) for x in args.budgets.split(",")] if args.budgets else None
     ratios = [float(x) for x in args.ratios.split(",")] if args.ratios else [args.cr]
-    # 절대 budget 모드면 budget 라벨로, 아니면 ratio 라벨로 done 판정/저장
+    # In absolute-budget mode, key done-checks/saves by budget label; otherwise by ratio label
     keylist = budgets if budgets else ratios
     done = {(r["task"], r["idx"], r["method"], r.get("budget", r.get("ratio"))) for r in recs}
     t0 = time.time()
@@ -206,7 +206,7 @@ def main():
                 for k in keylist:
                     if (task, si, method, k) in done:
                         continue
-                    # budget 모드: k=절대토큰. cr_eff = max(0, 1-budget/seq) → seq<=budget면 압축X(baseline 동일)
+                    # budget mode: k = absolute tokens. cr_eff = max(0, 1-budget/seq) -> no compression if seq<=budget (same as baselines)
                     if budgets:
                         seq = n_ctx if n_ctx is not None else len(context_ids(tokenizer, ctx, args.max_ctx))
                         cr = max(0.0, 1.0 - k / max(seq, 1))

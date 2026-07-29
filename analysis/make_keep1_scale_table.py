@@ -1,10 +1,11 @@
 #!/usr/bin/env python
-"""Qwen3-4B/14B keep-1% 21-task 표 (2026-07-27) — 8B 표(keep1_table_20260726.tex)와 동일 형식.
+"""Qwen3-4B/14B keep-1% 21-task table (2026-07-27) — same format as the 8B table (keep1_table_20260726.tex).
 
-값: results_new/qwen{4b,14b}_keep1_shard0-3.json (doc-dedupe 집계).
-Full 열: 해당 모델의 keep-10 표(todo_queue/APPENDIX_TABLES.tex)와 동일 값 —
-Full cache는 압축률과 무관하므로 재사용. 미완결 task는 표 상단 %코멘트에 n 표기
-(재실행하면 자동 갱신). 사용: --model 4b|14b
+Values: results_new/qwen{4b,14b}_keep1_shard0-3.json (doc-dedupe aggregation).
+Full column: same values as the model's keep-10 table (todo_queue/APPENDIX_TABLES.tex) —
+the Full cache is independent of the compression ratio, so it is reused. Incomplete tasks
+are listed with their n in a % comment at the top of the table (auto-refreshed on rerun).
+Usage: --model 4b|14b
 """
 import argparse
 import json
@@ -26,9 +27,9 @@ CATS = [
     ("Code", [("lcc", "LCC"), ("repobench-p", "RepoBench-P")]),
 ]
 METHODS = ["snapkv_orig", "pyramidkv", "chunkkv", "h2o_stream", "qattn_bandmean_pool"]
-N_EXPECT = {"lcc": 500, "repobench-p": 500, "multifieldqa_en": 150}  # 그 외 200
+N_EXPECT = {"lcc": 500, "repobench-p": 500, "multifieldqa_en": 150}  # all others: 200
 
-# Full cache per-task (keep-10 표 = APPENDIX_TABLES.tex 정본과 동일)
+# Full cache per-task (identical to the canonical keep-10 table in APPENDIX_TABLES.tex)
 FULL = {
     "4b": {"narrativeqa": 24.77, "qasper": 40.43, "multifieldqa_en": 56.47, "multifieldqa_zh": 60.94,
            "hotpotqa": 60.82, "2wikimqa": 46.21, "musique": 34.93, "dureader": 32.06,
@@ -95,7 +96,7 @@ def main():
          f"% source: results_new/{tag}_keep1_shard0-3.json (+ Full from keep-10 table"
          " = todo_queue/APPENDIX_TABLES.tex)"]
     if partial:
-        L.append(f"% !! PARTIAL at build time: {', '.join(partial)} — 재실행 시 자동 갱신")
+        L.append(f"% !! PARTIAL at build time: {', '.join(partial)} — auto-refreshed on rerun")
     L += [r"\begin{table*}[t]", r"\centering", r"\small", r"\setlength{\tabcolsep}{3pt}",
           rf"\caption{{Full LongBench results for {MODEL_TEX[args.model]} at keep-1\%"
           r" (99\% of the KV cache evicted; full test sets, protocol identical to the"
