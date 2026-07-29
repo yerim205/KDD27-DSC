@@ -3,7 +3,7 @@
 Official implementation of *"Decoupled Semantic Compression"* (under double-blind review).
 
 <p align="center">
-  <img src="assets/overview.png" alt="DSC overview" width="85%">
+  <img src="assets/framework.png" alt="DSC framework" width="95%">
 </p>
 
 **TL;DR** — DSC decides *where to read importance from* before deciding *what to

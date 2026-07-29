@@ -92,20 +92,20 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default="Qwen/Qwen3-8B")
     ap.add_argument("--tasks", default=",".join(TASKS))
-    ap.add_argument("--methods", default="full,snapkv,qattn_perlayer,qattn_bandmean,qattn_bandmin")
+    ap.add_argument("--methods", default="full,qattn_bandmean_pool,snapkv_orig,pyramidkv,chunkkv_orig,h2o_stream")
     ap.add_argument("--ratios", default="0.5,0.7,0.9")
     ap.add_argument("--docs_per_task", type=int, default=20)
-    ap.add_argument("--doc_offset", type=int, default=0)   # gate13B: start index for fresh-docs confirmation
-    ap.add_argument("--save_pred", action="store_true")    # gate20: save generations for faithfulness evaluation
+    ap.add_argument("--doc_offset", type=int, default=0)   # start index into each task's doc list (disjoint confirmation runs)
+    ap.add_argument("--save_pred", action="store_true")    # save generations alongside scores
     ap.add_argument("--max_ctx", type=int, default=8000)
     ap.add_argument("--recent_frac", type=float, default=0.25)
-    ap.add_argument("--n_sink", type=int, default=4)       # 20260710 keep-rule exp: 0 disables forced sink retention (bandmean_pool family only)
-    ap.add_argument("--pool_k", type=int, default=7)       # 20260711 Fig5c sweep: pooling width for bandmean_pool family (odd). 1 = no smoothing
+    ap.add_argument("--n_sink", type=int, default=4)       # 0 disables forced sink retention (bandmean_pool family only)
+    ap.add_argument("--pool_k", type=int, default=7)       # span-smoothing width for the bandmean_pool family (odd); 1 = no smoothing
     ap.add_argument("--band_lo", type=int, default=23)
     ap.add_argument("--band_hi", type=int, default=28)
     ap.add_argument("--stream_gen", action="store_true")   # long ctx (31500): generation also via streaming eager (memory-safe). full/DSC only (no attn weights needed)
-    ap.add_argument("--align_trunc", action="store_true")  # LongBench-standard truncation alignment: middle-truncate ctx at document entry so total(ctx+question)==max_ctx (same budget as snapkv_orig) → directly comparable with prior baselines (their_full/h2o/chunkkv/d2o)
-    ap.add_argument("--q_first", action="store_true")      # Fig5 control: put the question at the very start of prefill (same prompt for all methods). No question appended at generation
+    ap.add_argument("--align_trunc", action="store_true")  # LongBench-standard truncation alignment: middle-truncate ctx at document entry so total(ctx+question)==max_ctx (same budget as snapkv_orig) → directly comparable with baselines' reported settings
+    ap.add_argument("--q_first", action="store_true")      # control: put the question at the very start of prefill (same prompt for all methods). No question appended at generation
     ap.add_argument("--device", default="cuda:0")
     ap.add_argument("--device_map", default="", help="auto = multi-GPU sharding (70B); restrict via CUDA_VISIBLE_DEVICES")
     ap.add_argument("--out", default="results/run_longbench.json")

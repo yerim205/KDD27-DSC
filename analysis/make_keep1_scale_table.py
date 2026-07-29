@@ -1,10 +1,11 @@
 #!/usr/bin/env python
-"""Qwen3-4B/14B keep-1% 21-task table (2026-07-27) — same format as the 8B table (keep1_table_20260726.tex).
+"""Qwen3-4B/14B keep-1% 21-task LaTeX table (same format as the paper's 8B table).
 
-Values: results_new/qwen{4b,14b}_keep1_shard0-3.json (doc-dedupe aggregation).
-Full column: same values as the model's keep-10 table (todo_queue/APPENDIX_TABLES.tex) —
-the Full cache is independent of the compression ratio, so it is reused. Incomplete tasks
-are listed with their n in a % comment at the top of the table (auto-refreshed on rerun).
+Values: results/qwen{4b,14b}_keep1_shard0-3.json (doc-dedupe aggregation), as written
+by scripts/run_keep1.sh. Full column: the model's full-cache per-task values from the
+keep-10% runs — the Full cache is independent of the compression ratio, so it is reused.
+Incomplete tasks are listed with their n in a % comment at the top of the table
+(auto-refreshed on rerun).
 Usage: --model 4b|14b
 """
 import argparse
@@ -29,7 +30,7 @@ CATS = [
 METHODS = ["snapkv_orig", "pyramidkv", "chunkkv", "h2o_stream", "qattn_bandmean_pool"]
 N_EXPECT = {"lcc": 500, "repobench-p": 500, "multifieldqa_en": 150}  # all others: 200
 
-# Full cache per-task (identical to the canonical keep-10 table in APPENDIX_TABLES.tex)
+# Full cache per-task (from the keep-10% full-cache runs; ratio-independent)
 FULL = {
     "4b": {"narrativeqa": 24.77, "qasper": 40.43, "multifieldqa_en": 56.47, "multifieldqa_zh": 60.94,
            "hotpotqa": 60.82, "2wikimqa": 46.21, "musique": 34.93, "dureader": 32.06,
@@ -55,12 +56,15 @@ def main():
 
     agg = defaultdict(dict)  # (task, method) -> {doc: score}
     for i in range(4):
-        f = B / "results_new" / f"{tag}_keep1_shard{i}.json"
+        f = B / "results" / f"{tag}_keep1_shard{i}.json"
         if not f.exists():
             continue
         d = json.load(open(f))
         for r in (d["recs"] if isinstance(d, dict) else d):
             agg[(r["task"], r["method"])][r.get("doc", r.get("idx"))] = r["score"]
+    if not agg:
+        raise SystemExit(f"no results found (results/{tag}_keep1_shard0-3.json) — "
+                         "run scripts/run_keep1.sh first")
 
     def val(t, m):
         s = agg.get((t, m), {})
@@ -75,6 +79,8 @@ def main():
 
     def fmt_row(cells):
         vals = [v for v in cells if v is not None]
+        if not vals:
+            return ["--" for _ in cells]
         best = max(vals)
         below = [v for v in vals if v < best]
         second = max(below) if below else None
@@ -93,8 +99,8 @@ def main():
         return out
 
     L = [f"% {MODEL_TEX[args.model]} keep-1% (ratio 0.99) — full 21-task table",
-         f"% source: results_new/{tag}_keep1_shard0-3.json (+ Full from keep-10 table"
-         " = todo_queue/APPENDIX_TABLES.tex)"]
+         f"% source: results/{tag}_keep1_shard0-3.json (Full column from the"
+         " keep-10% full-cache runs)"]
     if partial:
         L.append(f"% !! PARTIAL at build time: {', '.join(partial)} — auto-refreshed on rerun")
     L += [r"\begin{table*}[t]", r"\centering", r"\small", r"\setlength{\tabcolsep}{3pt}",
@@ -121,11 +127,11 @@ def main():
                     cvals[m].append(v); macro[m].append(v)
             cvals["full"].append(fv); macro["full"].append(fv)
         L += [r"\cmidrule(lr){2-8}", r"& \textit{Category avg.}"]
-        cav = [round(sum(cvals[m]) / len(cvals[m]), 2) for m in METHODS]
+        cav = [round(sum(cvals[m]) / len(cvals[m]), 2) if cvals[m] else None for m in METHODS]
         fav = round(sum(cvals["full"]) / len(cvals["full"]), 2)
         L.append(rf"& {fav:.2f} & " + " & ".join(fmt_row(cav)) + r" \\")
         L.append(r"\midrule")
-    mac = [round(sum(macro[m]) / len(macro[m]), 2) for m in METHODS]
+    mac = [round(sum(macro[m]) / len(macro[m]), 2) if macro[m] else None for m in METHODS]
     fmac = round(sum(macro["full"]) / len(macro["full"]), 2)
     L += ["", r"\multicolumn{2}{l}{\textbf{Macro (21 tasks)}}",
           rf"& {fmac:.2f} & " + " & ".join(fmt_row(mac)) + r" \\", "",
@@ -137,7 +143,7 @@ def main():
     if partial:
         print(f"   PARTIAL: {', '.join(partial)}")
     print("   Macro:", f"Full {fmac:.2f} | " +
-          " | ".join(f"{m} {v:.2f}" for m, v in zip(METHODS, mac)))
+          " | ".join(f"{m} {v:.2f}" if v is not None else f"{m} --" for m, v in zip(METHODS, mac)))
 
 
 if __name__ == "__main__":

@@ -30,7 +30,7 @@ Four task shards, one GPU each:
 
 ```bash
 for i in 0 1 2 3; do bash scripts/run_longbench_keep10.sh $i & done
-python analysis/aggregate_longbench.py 'results/lb21_keep10_shard*.json'
+python analysis/aggregate_longbench.py 'results/qwen3-8b_r0.9_shard*.json'
 ```
 
 Other models: `MODEL=Qwen/Qwen3-4B bash scripts/run_longbench_keep10.sh 0` (band
@@ -41,7 +41,7 @@ BLO=22 BHI=27 MAXCTX=8000 ...` (Llama used max_ctx 8000; not comparable to Qwen 
 
 Same script with `RATIOS=0.7`, `0.8`, `0.9`, `0.95` (`RATIOS` env). The
 budget-sweep figure is then `python analysis/make_fig_keep1.py` (the audited macro
-values are asserted in-script).
+values are recorded in-script).
 
 ## 3. keep-1% tables (99% evicted)
 

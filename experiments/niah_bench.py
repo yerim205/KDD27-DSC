@@ -30,9 +30,9 @@ from attention_signals import (per_layer_signals, rank_norm, patch_eager,  # noq
 
 CITIES = ["Chicago", "Amsterdam", "Nairobi", "Lisbon", "Osaka", "Bogota", "Helsinki",
           "Marrakesh", "Auckland", "Reykjavik", "Valparaiso", "Tbilisi", "Hanoi", "Quebec", "Porto"]
-# Diversity control (2026-07-22): extended pool to address the "only 15 fixed cities" objection.
-# Used only with --city_pool ext (default path keeps CITIES, fully preserving the existing
-# 165-case seeds). 15 original + 35 added = 50 cities.
+# Needle-diversity control: extended 50-city pool. Used only with --city_pool ext
+# (the default path keeps CITIES, fully preserving the 165-case seeds).
+# 15 original + 35 added = 50 cities.
 CITIES_EXT = CITIES + [
     "Montreal", "Seville", "Bergen", "Dakar", "Kyoto", "Tallinn", "Cusco", "Antwerp",
     "Ljubljana", "Kigali", "Bordeaux", "Wellington", "Salzburg", "Muscat", "Turin",

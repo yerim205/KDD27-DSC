@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Aggregate gate5/niah result JSONs: per-task x method mean (x100) + macro.
+"""Aggregate LongBench/NIAH result JSONs: per-task x method mean (x100) + macro.
 
 Usage: python analysis/aggregate_longbench.py 'results/*.json' [--ratio 0.9]
 Records are deduped by (task, method, doc): the last occurrence wins, so shard

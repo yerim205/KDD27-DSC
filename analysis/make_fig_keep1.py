@@ -1,10 +1,8 @@
 #!/usr/bin/env python
 """keep-1% extension figure (CPU only). Single panel: LongBench macro vs budget.
-(2026-07-27: removed the (b) margin panel; renamed 'keep-1% cliff' to 'sharp performance
-drop' and moved the arrow to the collapsing baseline cluster.)
-30/20/10/5 = audited paper numbers (Table 6 DSC/SnapKV, Table 3 margin); 1% = 2026-07-25 clean 4-shard run.
-keep-1 derived absolute values verified to match direct per-shard computation
-(Snap 20.34 / Pyr 20.45 / Chunk 14.74 / H2O 25.84)."""
+30/20/10/5 = the paper's audited retention-sweep numbers; 1% = the clean 4-shard
+keep-1% run. keep-1 derived absolute values verified to match direct per-shard
+computation (Snap 20.34 / Pyr 20.45 / Chunk 14.74 / H2O 25.84)."""
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -14,7 +12,7 @@ BUD = [30, 20, 10, 5, 1]
 x = list(range(len(BUD)))                    # categorical, evenly spaced
 
 # --- absolute macro (21-task, Qwen3-8B, validated band) ---
-FULL = 49.37                                 # Table 2 (constant reference)
+FULL = 49.37                                 # full-cache macro (constant reference)
 DSC    = [49.13, 48.77, 47.36, 43.50, 32.09]
 SNAP   = [48.96, 47.89, 46.34, 42.36, 20.34]
 PYR    = [47.76, 47.04, 45.64, 42.20, 20.45]
