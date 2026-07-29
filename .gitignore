@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+*.pyo
+results/
+logs/
+figs/
+tables/
+src/results/
+src/results_niah/
+*.log
+*.pem
+.DS_Store
