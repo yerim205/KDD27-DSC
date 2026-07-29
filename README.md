@@ -1,1 +1,1 @@
-# -KDD27-DSC
+# KDD27-DSC
