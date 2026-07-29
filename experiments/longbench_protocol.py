@@ -23,7 +23,7 @@ from transformers import pipeline as hf_pipeline  # noqa: E402
 from kvpress import KeyDiffPress, RandomPress, KVzipPress, SnapKVPress  # noqa: E402
 from calculate_metrics import dataset2metric  # noqa: E402
 from h2o_press import H2OPress  # noqa: E402
-from fisher_press import PrecomputedScorePress  # noqa: E402
+from precomputed_press import PrecomputedScorePress  # noqa: E402
 
 
 def context_ids(tokenizer, ctx, max_ctx):

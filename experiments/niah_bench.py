@@ -29,8 +29,8 @@ sys.path.insert(0, str(ANISO.parent)); sys.path.insert(0, str(ANISO))
 
 from transformers import pipeline as hf_pipeline                       # noqa: E402
 from kvpress import SnapKVPress, PyramidKVPress                        # noqa: E402
-from fisher_press import PrecomputedScorePress                         # noqa: E402
-from gate3_lwh2o import (per_layer_signals, rank_norm, patch_eager, capture_eager,  # noqa: E402
+from precomputed_press import PrecomputedScorePress                         # noqa: E402
+from attention_signals import (per_layer_signals, rank_norm, patch_eager, capture_eager,  # noqa: E402
                          unpatch_eager)
 
 CITIES = ["Chicago", "Amsterdam", "Nairobi", "Lisbon", "Osaka", "Bogota", "Helsinki",

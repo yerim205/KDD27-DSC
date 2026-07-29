@@ -18,7 +18,7 @@ Pre-registered decision rule (same criteria as PSM; decided on primary=qirs_cos 
   (b) complementarity: AUC restricted to bottom-50% attn, CI>0.5 & missed-recall CI>0.2
   (c) combined ΔAUC (rank(s)+rank(qirs_cos) − s) significantly positive
   Pass (b) or (c) → proceed to F1 gate (gate11). PSM lesson: AUC pass ≠ F1 transfer; final call is F1.
-Harness: hotpot bridge40+comp15. Output: results/qirs_gate.txt / .json
+Harness: hotpot bridge40+comp15. Output: results/qirs_probe.txt / .json
 """
 import json, re, sys
 from pathlib import Path
@@ -185,10 +185,10 @@ def main():
         sg = "*" if (not np.isnan(lo) and (lo > 0 or hi < 0)) else " "
         L.append(f"{t:<12} Δ={m:+.3f} [{lo:+.3f},{hi:+.3f}]{sg} n={ne}")
     txt = "\n".join(L); print("\n" + txt, flush=True)
-    (HERE / "results/qirs_gate.txt").write_text(txt)
+    (HERE / "results/qirs_probe.txt").write_text(txt)
     json.dump({"n_bridge": nb, "n_comparison": nc,
                "auc": {v: {t: list(boot_ci(cells[v][t])) for t in ["bridge", "comparison"]} for v in SIG}},
-              open(HERE / "results/qirs_gate.json", "w"), indent=2, default=float)
+              open(HERE / "results/qirs_probe.json", "w"), indent=2, default=float)
     print("\n[done]", flush=True)
 
 

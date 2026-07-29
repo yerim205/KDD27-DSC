@@ -20,7 +20,7 @@ SHARDS=(
 TAG=$(basename "$MODEL" | tr 'A-Z/' 'a-z_')
 mkdir -p "$ROOT/results" "$ROOT/logs"
 cd "$ROOT/experiments"
-$PY gate5_layerfocus.py --model "$MODEL" --tasks "${SHARDS[$i]}" \
+$PY run_longbench.py --model "$MODEL" --tasks "${SHARDS[$i]}" \
   --methods full,qattn_bandmean_pool,snapkv_orig,pyramidkv,chunkkv_orig,h2o_stream \
   --ratios "$RATIOS" --docs_per_task 500 --max_ctx "$MAXCTX" --stream_gen \
   --band_lo "$BLO" --band_hi "$BHI" --pool_k 7 --n_sink 4 --recent_frac 0.25 \

@@ -21,7 +21,7 @@ SHARDS=(
 )
 mkdir -p "$ROOT/results" "$ROOT/logs"
 cd "$ROOT/experiments"
-$PY gate5_layerfocus.py --model "$MODEL" --tasks "${SHARDS[$i]}" \
+$PY run_longbench.py --model "$MODEL" --tasks "${SHARDS[$i]}" \
   --methods qattn_bandmean_pool,snapkv_orig,pyramidkv,chunkkv,h2o_stream \
   --ratios 0.99 --docs_per_task 500 --max_ctx 31500 --stream_gen \
   --band_lo "$BLO" --band_hi "$BHI" --pool_k 7 --n_sink 4 --recent_frac 0.25 \

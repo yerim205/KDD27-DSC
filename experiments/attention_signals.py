@@ -23,7 +23,7 @@ Ablation (isolating the three contributions):
   lw_nocenter  = always raw qrel  → isolates the centering contribution
 Baselines: full / snapkv (= the one to beat) / qrel_aniso (our previous method) / qattn (pure attention).
 
-Output: results/gate3_lwh2o.json / .txt
+Output: results/attention_signals.json / .txt
 """
 import argparse, json, os, sys, time
 from collections import defaultdict
@@ -44,8 +44,8 @@ from transformers import pipeline as hf_pipeline                            # no
 from kvpress import RandomPress, SnapKVPress                               # noqa: E402
 from calculate_metrics import dataset2metric                              # noqa: E402
 from h2o_press import H2OPress                                            # noqa: E402
-from fisher_press import PrecomputedScorePress                            # noqa: E402
-from run_longbench_full import (                                          # noqa: E402
+from precomputed_press import PrecomputedScorePress                            # noqa: E402
+from longbench_protocol import (                                          # noqa: E402
     context_ids, CTX_PREFIX, Q_TEMPLATE, ANS_PREFIX, MAXNEW,
 )
 import transformers.models.qwen3.modeling_qwen3 as q3                     # noqa: E402
@@ -247,7 +247,7 @@ def main():
     ap.add_argument("--CENTER_MIN", type=int, default=24, help="apply centering only at layers >= this")
     ap.add_argument("--lam", type=float, default=1.0, help="auxiliary attention weight")
     ap.add_argument("--device", default="cuda:0")
-    ap.add_argument("--out", default="results/gate3_lwh2o.json")
+    ap.add_argument("--out", default="results/attention_signals.json")
     args = ap.parse_args()
 
     HERE = Path(__file__).resolve().parent

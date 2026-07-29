@@ -15,7 +15,7 @@ Key contrasts (paired CI):
   bandmean − perlayer  = layer-selection contribution (novelty go/no-go; must be significantly positive)
   bandmin  − bandmean  = consistency-filter contribution
   bandmean − snapkv    = does the SOTA margin come from the layer axis
-Output: results/gate5_layerfocus.json / .txt
+Output: results/run_longbench.json / .txt
 """
 import argparse, json, os, sys, time
 from collections import defaultdict
@@ -33,9 +33,9 @@ sys.path.insert(0, str(PARENT)); sys.path.insert(0, str(Path(__file__).resolve()
 from transformers import pipeline as hf_pipeline                            # noqa: E402
 from kvpress import SnapKVPress                                             # noqa: E402
 from calculate_metrics import dataset2metric                              # noqa: E402
-from fisher_press import PrecomputedScorePress                            # noqa: E402
-from run_longbench_full import CTX_PREFIX, Q_TEMPLATE, ANS_PREFIX, MAXNEW  # noqa: E402
-from gate3_lwh2o import per_layer_signals, rank_norm, patch_eager, capture_eager  # noqa: E402
+from precomputed_press import PrecomputedScorePress                            # noqa: E402
+from longbench_protocol import CTX_PREFIX, Q_TEMPLATE, ANS_PREFIX, MAXNEW  # noqa: E402
+from attention_signals import per_layer_signals, rank_norm, patch_eager, capture_eager  # noqa: E402
 
 TASKS = ["qasper", "2wikimqa", "hotpotqa", "musique", "multifieldqa_en"]
 OURS = ["qattn_perlayer", "qattn_bandmean", "qattn_bandmin", "qattn_wl", "qattn_autoband", "qattn_comb", "qattn_qirs",
@@ -77,7 +77,7 @@ def qirs_score(model, tok, ctx, raw_q, max_ctx, band):
     """QIRS: band representation difference (1−cos) under the specific question vs a same-length generic-question prefix, rank-mean → (Sctx,)."""
     import torch.nn.functional as Fn
     from run_anchor_bench import context_ids
-    from qirs_gate import make_prefixes
+    from qirs_probe import make_prefixes
     dev = model.device
     cids = context_ids(tok, ctx, max_ctx).tolist()
     qp, rp = make_prefixes(tok, raw_q)
@@ -281,7 +281,7 @@ def main():
     ap.add_argument("--q_first", action="store_true")      # Fig5 control: put the question at the very start of prefill (same prompt for all methods). No question appended at generation
     ap.add_argument("--device", default="cuda:0")
     ap.add_argument("--device_map", default="", help="auto = multi-GPU sharding (70B); restrict via CUDA_VISIBLE_DEVICES")
-    ap.add_argument("--out", default="results/gate5_layerfocus.json")
+    ap.add_argument("--out", default="results/run_longbench.json")
     args = ap.parse_args()
     global WL, AUTOBAND, N_SINK, POOL_K
     N_SINK = args.n_sink
