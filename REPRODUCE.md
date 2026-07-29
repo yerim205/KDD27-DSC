@@ -57,12 +57,15 @@ the keep-10% tables — stated in the table captions.
 ## 4. Needle-in-a-Haystack
 
 ```bash
-bash scripts/run_niah.sh 0        # keep-10% and keep-5% sweeps, 165 cells each
+bash scripts/run_niah.sh 0        # keep-10% and keep-5% sweeps, 550 cases each
+                                  # (5 lengths x 11 depths x 10 needles)
 ```
 
 Controls from the paper (uncomment in the script): PyramidKV arm, shuffled-haystack
 composition control (`--shuffle_docs`), 50-city needle pool (`--city_pool ext`),
-Paul-Graham haystack (`--haystack pg`), leakage controls (`dsc_qend`, `dsc_noq`).
+Paul-Graham haystack (`--haystack pg`), leakage controls (`dsc_qend`, `dsc_noq`),
+and the artifact controls (`random_guard` = random scores under the DSC guards,
+`dsc_noguard` = band score with the guards removed).
 
 ## 5. Ablations (component table)
 

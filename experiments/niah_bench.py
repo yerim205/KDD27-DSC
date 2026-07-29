@@ -1,7 +1,8 @@
 #!/usr/bin/env python
 """NIAH (Needle-in-a-Haystack) sweep — DSC vs SnapKV(orig) vs full vs h2o @ keep10.
 
-Counterpart of the SnapKV paper's pressure test (§5.1.1): length 4k→31.5k × depth 0→100% × 3 needles.
+Counterpart of the SnapKV paper's pressure test (§5.1.1): length 4k→31.5k × depth 0→100% ×
+10 needles per cell (--needles; 5 lengths × 11 depths × 10 = 550 cases per budget).
 - haystack: concatenated LongBench gov_report documents (formal English reports — the needle
             stands out superficially). --haystack pg swaps in the original NIAH standard
             (Paul Graham essays, kvpress source) — needle/question/scoring/seeds are identical,
@@ -41,7 +42,7 @@ CITIES_EXT = CITIES + [
     "Adelaide", "Odense", "Chennai", "Toulouse"]
 LENGTHS = [4000, 8000, 16000, 24000, 31500]
 DEPTHS = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
-NEEDLES_PER = 3
+NEEDLES_PER = 10
 CTX_PREFIX = ("Below is a collection of excerpts from government reports. "
               "Read them carefully and answer the question.\n\n{context}")
 CTX_PREFIX_PG = ("Below is a collection of essays. "
@@ -105,12 +106,13 @@ def make_case(tok, docs, length, depth_pct, seed, shuffle=False, prefix=CTX_PREF
     return ctx, ques, number, city
 
 
-def dsc_press(sig, cr, band):
+def dsc_press(sig, cr, band, recent_frac=0.25, n_sink=4):
     import torch.nn.functional as Fn
     agg = torch.stack([rank_norm(sig["attn_last"][l]) for l in band]).mean(0)
     agg = Fn.avg_pool1d(agg.view(1, 1, -1), kernel_size=7, stride=1, padding=3)[0, 0]
     ls = {l: agg.unsqueeze(0) for l in range(sig["NL"])}
-    return PrecomputedScorePress(compression_ratio=cr, recent_frac=0.25, n_sink=4, layer_scores=ls)
+    return PrecomputedScorePress(compression_ratio=cr, recent_frac=recent_frac,
+                                 n_sink=n_sink, layer_scores=ls)
 
 
 def h2o_press_from(sig, cr):
@@ -200,6 +202,15 @@ def main():
                         sig = get_sig(True, False); press = dsc_press(sig, args.ratio, band)
                     elif m == "dsc_noq":                # Arm B: query-free compression (excludes question and prefix)
                         sig = get_sig(False, False); press = dsc_press(sig, args.ratio, band)
+                    elif m == "dsc_noguard":            # artifact control 2: band score alone, sink/recency guards removed
+                        sig = get_sig(True, True)
+                        press = dsc_press(sig, args.ratio, band, recent_frac=0.0, n_sink=0)
+                    elif m == "random_guard":           # artifact control 1: uniform random scores under the same guards
+                        sig = get_sig(True, True)
+                        g = torch.Generator().manual_seed(1000 * length + 10 * depth + seed)
+                        r = torch.rand(sig["Sctx"], generator=g).unsqueeze(0)
+                        press = PrecomputedScorePress(compression_ratio=args.ratio, recent_frac=0.25,
+                                                      n_sink=4, layer_scores={l: r for l in range(sig["NL"])})
                     elif m == "h2o_stream":             # default variant: query-aware, head-mean
                         sig = get_sig(True, True, recv=True); press = h2o_press_from(sig, args.ratio)
                     elif m == "h2o_perhead":            # control differing only in head granularity (per-KV-head, as in original H2O)
