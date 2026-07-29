@@ -18,14 +18,9 @@ from pathlib import Path
 import torch
 
 import os
-# Repo root = parent of src/; override with BASELINE_EXP_ROOT if needed.
-BASELINE_EXP = Path(os.environ.get("BASELINE_EXP_ROOT", "")) if os.environ.get("BASELINE_EXP_ROOT") \
-    else Path(__file__).resolve().parents[1]
-KVPRESS = BASELINE_EXP / "kvpress-main"
+# kvpress is a pip dependency (pip install kvpress); local modules resolve from this dir.
 ANISO = Path(__file__).resolve().parent
-sys.path.insert(0, str(KVPRESS))
-sys.path.insert(0, str(KVPRESS / "evaluation" / "benchmarks" / "longbench"))
-sys.path.insert(0, str(ANISO.parent)); sys.path.insert(0, str(ANISO))
+sys.path.insert(0, str(ANISO))
 
 from transformers import pipeline as hf_pipeline                       # noqa: E402
 from kvpress import SnapKVPress, PyramidKVPress                        # noqa: E402

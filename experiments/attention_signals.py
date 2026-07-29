@@ -32,12 +32,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-BASELINE_EXP = Path(os.environ.get("BASELINE_EXP_ROOT", str(Path(__file__).resolve().parents[1])))
-KVPRESS = BASELINE_EXP / "kvpress-main"
-sys.path.insert(0, str(KVPRESS))
-sys.path.insert(0, str(KVPRESS / "evaluation" / "benchmarks" / "longbench"))
-PARENT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(PARENT))
+# kvpress is a pip dependency (pip install kvpress); local modules resolve from this dir.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from transformers import pipeline as hf_pipeline                            # noqa: E402

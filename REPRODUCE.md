@@ -92,6 +92,6 @@ predictions they render are reproduced by the runs above with `--save_pred`.
 ## Environment
 
 Experiments in the paper: Python 3.10.20, torch 2.9.0+cu128, transformers 5.2.0,
-datasets 2.21.0, accelerate 1.13.0, vendored kvpress 0.5.3, 4× 96 GB GPUs
+datasets 2.21.0, accelerate 1.13.0, kvpress 0.5.3 (PyPI), 4× 96 GB GPUs
 (driver-level details in the paper appendix). Greedy decoding everywhere;
 `max_new_tokens` = official LongBench per-task value + 20.

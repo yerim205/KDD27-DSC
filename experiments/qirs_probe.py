@@ -28,7 +28,6 @@ import torch.nn.functional as F
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kvpress-main"))
 from transformers import AutoModelForCausalLM, AutoTokenizer                # noqa: E402
 from datasets import load_dataset                                          # noqa: E402
 from hotpot_oracle import build_hotpot_prompt                             # noqa: E402

@@ -19,11 +19,11 @@ observation-window baselines collapse (SnapKV 20.3).
 
 - Python ≥ 3.10, CUDA GPU (31.5k-token runs used 96 GB cards; smaller contexts fit smaller GPUs)
 - `torch >= 2.3.1`, `transformers >= 4.56, < 5.3` (paper: torch 2.9.0, transformers 5.2.0)
-- [kvpress](https://github.com/NVIDIA/kvpress) 0.5.3 — **vendored in-repo** (`kvpress-main/`), no separate install
+- [kvpress](https://github.com/NVIDIA/kvpress) ≥ 0.5.3 (PyPI) — DSC plugs into its press/pipeline API
 
 ```bash
 pip install -r requirements.txt   # full experiment environment
-pip install -e .                  # just the dsc package (torch/transformers deps only)
+pip install -e .                  # just the dsc package (torch/transformers/kvpress deps)
 ```
 
 ## Quick Start
@@ -31,7 +31,7 @@ pip install -e .                  # just the dsc package (torch/transformers dep
 ```python
 import torch
 from transformers import pipeline
-from dsc import make_dsc_press          # auto-registers the vendored kvpress pipeline
+from dsc import make_dsc_press          # registers the kvpress generation pipeline
 
 pipe = pipeline("kv-press-text-generation", model="Qwen/Qwen3-8B",
                 device="cuda:0", torch_dtype=torch.bfloat16,
@@ -90,7 +90,6 @@ never see the question in the prefill.
 
 ```
 dsc/                clean method package (press + band-attention scoring, ~250 LOC)
-kvpress-main/       vendored NVIDIA kvpress 0.5.3 (Apache-2.0)
 experiments/        LongBench-21 harness, NIAH sweep, Stage-1 profiling, protocol constants
 experiments/profiles/  reference Stage-1 sensitivity profiles per model
 scripts/            one-command reproduction runners
@@ -104,5 +103,6 @@ publication.
 
 ## License
 
-Apache-2.0 (see [LICENSE](LICENSE)). Vendored kvpress © 2024 NVIDIA Corporation,
-Apache-2.0.
+Apache-2.0 (see [LICENSE](LICENSE)). Depends on NVIDIA kvpress (Apache-2.0);
+`experiments/calculate_metrics.py` is the official LongBench scorer from the
+kvpress evaluation suite and retains its NVIDIA copyright header.

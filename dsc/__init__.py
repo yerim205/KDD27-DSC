@@ -1,15 +1,10 @@
 """DSC: Decoupled Semantic Compression for KV caches."""
-import sys
-from pathlib import Path
-
 try:
     import kvpress  # noqa: F401  (registers the 'kv-press-text-generation' pipeline)
-except ImportError:                                    # fall back to the vendored copy
-    _VENDORED = Path(__file__).resolve().parents[1] / "kvpress-main"
-    if not _VENDORED.exists():
-        raise
-    sys.path.insert(0, str(_VENDORED))
-    import kvpress  # noqa: F401
+except ImportError as e:
+    raise ImportError(
+        "DSC builds on NVIDIA kvpress — install it first: pip install kvpress"
+    ) from e
 
 from .press import DSCPress                             # noqa: E402
 from .scoring import (capture_band_attention, context_ids,  # noqa: E402

@@ -23,12 +23,8 @@ from pathlib import Path
 import numpy as np
 import torch
 
-BASELINE_EXP = Path(os.environ.get("BASELINE_EXP_ROOT", str(Path(__file__).resolve().parents[1])))
-KVPRESS = BASELINE_EXP / "kvpress-main"
-sys.path.insert(0, str(KVPRESS))
-sys.path.insert(0, str(KVPRESS / "evaluation" / "benchmarks" / "longbench"))
-PARENT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(PARENT)); sys.path.insert(0, str(Path(__file__).resolve().parent))
+# kvpress is a pip dependency (pip install kvpress); local modules resolve from this dir.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from transformers import pipeline as hf_pipeline                            # noqa: E402
 from kvpress import SnapKVPress                                             # noqa: E402
@@ -147,7 +143,15 @@ def make_press(name, cr, recent_frac, sig, band):
         return SnapKVPress(compression_ratio=cr)
     if name in ("chunkkv", "chunkkv_orig"):      # ChunkKV: SnapKV scores at chunk (20) granularity — kvpress built-in, memory-safe
         from kvpress import ChunkKVPress                    # _orig = question-included prefill (fairness rerun)
-        return ChunkKVPress(SnapKVPress(compression_ratio=cr), chunk_length=20)
+
+        class ChunkKVEager(ChunkKVPress):
+            """Eager-attention compat: the kvpress hook passes attention weights
+            through even with output_attentions=False; null them so the wrapped
+            press keeps its prerope-query scoring path."""
+            def compress(self, module, hidden_states, keys, values, attentions, kwargs):
+                return super().compress(module, hidden_states, keys, values, None, kwargs)
+
+        return ChunkKVEager(SnapKVPress(compression_ratio=cr), chunk_length=20)
     if name == "adakv":                          # AdaKV (2024): SnapKV scores + per-head adaptive budget
         from kvpress import AdaKVPress
         return AdaKVPress(SnapKVPress(compression_ratio=cr))

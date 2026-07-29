@@ -5,10 +5,9 @@ datasets==2.21.0
 accelerate==1.13.0
 numpy
 matplotlib
-# LongBench official metrics (kvpress-main/evaluation/benchmarks/longbench)
+kvpress==0.5.3
+# LongBench official metrics (experiments/calculate_metrics.py)
 jieba
 fuzzywuzzy
 python-Levenshtein
 rouge
-# kvpress 0.5.3 is vendored in-repo (kvpress-main/) — do not pip-install kvpress,
-# the harness inserts it on sys.path automatically.
