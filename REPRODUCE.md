@@ -19,11 +19,10 @@ python stage1_profiling.py --model Qwen/Qwen3-8B --device cuda:0 \
 
 Query-free masked-reconstruction probe on 8 QASPER validation papers (~5 min on
 one GPU). Reference profiles from the paper are in `experiments/profiles/`
-(`sens.Ein_kl` per layer). The reimplementation reproduces the reference curve
-at Spearman 0.996; because the corpus subsampling seeds of the original run are
-not recoverable, the argmax window can shift by ±1 layer (e.g. [26–31] vs the
-paper's raw E_KL band [25–30]) — within the robustness envelope reported in
-Table 4 and Figure 6a of the paper.
+(`sens.Ein_kl` per layer). On Qwen3-8B this script reproduces the reference
+profile exactly (Spearman 1.000, max per-layer |Δ| = 1e-4, peak layer 28) and
+recovers the paper's raw E_KL band [25–30]; `profiles/recon_divergence_repro8b.json`
+is one such rerun for comparison.
 
 ## 1. Main LongBench-21 table (keep-10%)
 

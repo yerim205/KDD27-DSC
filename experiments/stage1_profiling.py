@@ -28,27 +28,33 @@ from pathlib import Path
 import numpy as np
 import torch
 
-P_REC = "Repeat the previous context exactly:"
+P_REC = "\n\nRepeat the previous context exactly:\n\n"
 N_SINK = 4
 
 
 def build_corpus(tok, n_papers=8, max_tokens=3000, min_tokens=200, min_qs=3):
+    """First `n_papers` QASPER validation papers with >= min_qs questions and
+    >= min_tokens context tokens. Returns [(dataset_index, token_ids)]; the
+    dataset index seeds the per-paper RNGs (matches the original profiling run,
+    which enumerated the raw split)."""
     from datasets import load_dataset
     ds = load_dataset("allenai/qasper", split="validation")
     docs = []
-    for ex in ds:
+    for pi, ex in enumerate(ds):
         if len(ex.get("qas", {}).get("question", [])) < min_qs:
             continue
-        parts = [ex.get("title") or "", ex.get("abstract") or ""]
-        ft = ex.get("full_text") or {}
-        for name, paras in zip(ft.get("section_name") or [], ft.get("paragraphs") or []):
-            if name:
-                parts.append(name)
-            parts.extend(p for p in (paras or []) if p)
-        ids = tok.encode("\n".join(parts), add_special_tokens=False)
+        buf = ""
+        for text in ([ex.get("title") or "", ex.get("abstract") or ""] +
+                     [t for name, paras in zip((ex.get("full_text") or {}).get("section_name") or [],
+                                               (ex.get("full_text") or {}).get("paragraphs") or [])
+                      for t in [name] + list(paras or [])]):
+            text = (text or "").strip()
+            if text:
+                buf += text + "\n"
+        ids = tok.encode(buf, add_special_tokens=False)
         if len(ids) < min_tokens:
             continue
-        docs.append(ids[:max_tokens])
+        docs.append((pi, ids[:max_tokens]))
         if len(docs) == n_papers:
             break
     assert len(docs) == n_papers, f"only {len(docs)} usable papers"
@@ -87,38 +93,39 @@ def main():
     from transformers import AutoModelForCausalLM, AutoTokenizer
     tok = AutoTokenizer.from_pretrained(args.model)
     model = AutoModelForCausalLM.from_pretrained(
-        args.model, dtype=torch.bfloat16, device_map=args.device).eval()
+        args.model, dtype=torch.bfloat16, attn_implementation="eager",
+        device_map=args.device).eval()
     dev = model.device
     prec = tok.encode(P_REC, add_special_tokens=False)
-    V = model.get_output_embeddings().weight.shape[0]
     L = model.config.num_hidden_layers
 
     docs = build_corpus(tok, args.n_papers)
     kl_sum = np.zeros(L)
     kl_cnt = 0
-    for di, c in enumerate(docs):
+    for pi, c in docs:
         n = len(c)
-        # reconstruction segment = second occurrence of c; position i predicts i+1,
-        # sampled once per paper and shared across corruption seeds
-        rng_pos = np.random.default_rng(di)
+        # reconstruction segment = second occurrence of c; row j predicts token j+1,
+        # sampled once per paper (dataset-index seed) and shared across seeds
+        rng_pos = np.random.default_rng(999_000 + pi)
         rec0 = n + len(prec)
-        cand = np.arange(rec0, rec0 + n - 1)
-        positions = np.sort(rng_pos.choice(cand, min(args.n_positions, len(cand)),
-                                           replace=False))
+        positions = rec0 + np.sort(rng_pos.choice(
+            n - 1, size=min(args.n_positions, n - 1), replace=False))
         full = c + prec + c
         d_full = layer_dists(model, full, positions, dev)
         for s in range(args.seeds):
-            rng = np.random.default_rng(1000 * di + s)
-            cm = list(c)
+            rng = np.random.default_rng(1000 * pi + s)
             k = max(int(args.mask_frac * n), 1)
-            for p in rng.choice(np.arange(N_SINK, n), k, replace=False):
-                cm[p] = int(rng.integers(0, V))
+            mpos = rng.choice(np.arange(N_SINK, n), size=k, replace=False)
+            rng_in = np.random.default_rng(500_000 + 1000 * pi + s)
+            cm = list(c)
+            for p, t in zip(mpos, rng_in.integers(0, tok.vocab_size, size=k)):
+                cm[p] = int(t)
             d_mask = layer_dists(model, cm + prec + c, positions, dev)
             # forward KL(p_full || p_mask) per layer, mean over positions
             kl = (d_full.exp() * (d_full - d_mask)).sum(-1).mean(-1)  # (L,)
             kl_sum += kl.numpy()
             kl_cnt += 1
-            print(f"[paper {di} seed {s}] KL[-8:]="
+            print(f"[paper {pi} seed {s}] KL[-8:]="
                   + " ".join(f"{v:.3f}" for v in kl.numpy()[-8:]), flush=True)
         del d_full
         torch.cuda.empty_cache()
