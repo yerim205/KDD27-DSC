@@ -20,7 +20,7 @@ SHARDS=(
   "passage_count,passage_retrieval_en,passage_retrieval_zh,vcsum,multi_news"
 )
 mkdir -p "$ROOT/results" "$ROOT/logs"
-cd "$ROOT/src"
+cd "$ROOT/experiments"
 $PY gate5_layerfocus.py --model "$MODEL" --tasks "${SHARDS[$i]}" \
   --methods qattn_bandmean_pool,snapkv_orig,pyramidkv,chunkkv,h2o_stream \
   --ratios 0.99 --docs_per_task 500 --max_ctx 31500 --stream_gen \

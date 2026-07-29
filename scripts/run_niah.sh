@@ -5,9 +5,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PY=${PY:-python}
 G=${1:-0}
-cd "$ROOT/src"
+cd "$ROOT/experiments"
 
-# keep-10% and keep-5% main arms (results land in src/results_niah/)
+# keep-10% and keep-5% main arms (results land in experiments/results_niah/)
 $PY niah_bench.py --model Qwen/Qwen3-8B --methods full,snapkv_orig,dsc,h2o_stream \
   --ratio 0.9  --band_lo 23 --band_hi 28 --device "cuda:$G" --out results_niah/niah_keep10.json
 $PY niah_bench.py --model Qwen/Qwen3-8B --methods full,snapkv_orig,dsc,h2o_stream \

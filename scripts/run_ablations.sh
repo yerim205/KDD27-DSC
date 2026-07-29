@@ -9,7 +9,7 @@ T="2wikimqa,hotpotqa,multifieldqa_en"
 BASE=(--model Qwen/Qwen3-8B --ratios 0.9 --max_ctx 31500 --stream_gen
       --recent_frac 0.25 --n_sink 4 --device "cuda:$G")
 mkdir -p "$ROOT/results"
-cd "$ROOT/src"
+cd "$ROOT/experiments"
 
 # Table: full DSC vs rank-norm removed (_raw) vs per-layer self-selection (100 docs/task)
 $PY gate5_layerfocus.py "${BASE[@]}" --tasks "$T" --docs_per_task 100 \
