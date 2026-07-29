@@ -25,8 +25,8 @@ sys.path.insert(0, str(ANISO))
 from transformers import pipeline as hf_pipeline                       # noqa: E402
 from kvpress import SnapKVPress, PyramidKVPress                        # noqa: E402
 from precomputed_press import PrecomputedScorePress                         # noqa: E402
-from attention_signals import (per_layer_signals, rank_norm, patch_eager, capture_eager,  # noqa: E402
-                         unpatch_eager)
+from attention_signals import (per_layer_signals, rank_norm, patch_eager,  # noqa: E402
+                               capture_eager)
 
 CITIES = ["Chicago", "Amsterdam", "Nairobi", "Lisbon", "Osaka", "Bogota", "Helsinki",
           "Marrakesh", "Auckland", "Reykjavik", "Valparaiso", "Tbilisi", "Hanoi", "Quebec", "Porto"]
@@ -205,15 +205,9 @@ def main():
                     elif m == "h2o_perhead":            # control differing only in head granularity (per-KV-head, as in original H2O)
                         sig = get_sig(True, True, recv_ph=True)
                         press = h2o_perhead_press_from(sig, args.ratio)
-                    elif m == "h2o":                    # faithful reference impl — needs full attention, short contexts only
-                        from h2o_press import H2OPress
-                        press = H2OPress(compression_ratio=args.ratio)
                     else:
                         raise ValueError(m)
-                    if m == "h2o":
-                        unpatch_eager()                 # H2OPress needs real attention in output[1] (feasible only <=8k)
-                    else:
-                        patch_eager(capture_eager)      # streaming eager for generation (memory-safe at 31.5k)
+                    patch_eager(capture_eager)          # streaming eager for generation (memory-safe at 31.5k)
                     p_ctx, p_q = ctx, ques
                     if m in ("snapkv_orig", "pyramidkv"):   # per original paper: question at prefill end (observation window)
                         p_ctx, p_q = ctx + ques, ""

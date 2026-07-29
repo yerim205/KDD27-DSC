@@ -10,7 +10,6 @@ Methods (--methods):
   pyramidkv                   PyramidKV (question-in-prefill)
   chunkkv / chunkkv_orig      ChunkKV (deferred / question-in-prefill)
   h2o_stream / h2o_perhead    H2O analogs on this pipeline (head-mean / per-KV-head)
-  h2o                         faithful H2OPress (needs full attention; short contexts only)
 
 Observation-window methods (ORIG_PREFILL) get the question inside the compressed
 prefill per their papers; DSC and the H2O variants never see the question in the
@@ -65,9 +64,6 @@ def make_press(name, cr, recent_frac, sig, band):
     if name == "pyramidkv":
         from kvpress import PyramidKVPress
         return PyramidKVPress(compression_ratio=cr)
-    if name == "h2o":                            # faithful H2OPress (needs real attention weights; short contexts only)
-        from h2o_press import H2OPress
-        return H2OPress(compression_ratio=cr)
     if is_ours(name):
         NL = sig["NL"]
         if name == "h2o_stream":               # H2O (our pipeline): per-layer cumulative attention (recv) heavy-hitter + recent 50%
