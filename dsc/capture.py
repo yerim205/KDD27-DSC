@@ -1,7 +1,7 @@
 """Streaming eager-attention capture of the readout row (memory-safe).
 
 Replaces `eager_attention_forward` at the module namespace of the registered
-architectures (Qwen3) with a numerically identical chunked
+architectures (Qwen3, Llama, Mistral) with a numerically identical chunked
 implementation that additionally records, per layer, the attention of the final
 (readout) query row over all keys, averaged over heads. The full attention
 matrix is never materialized, so 31.5k-token contexts fit where
@@ -14,6 +14,8 @@ import torch
 
 import transformers.models.qwen3.modeling_qwen3 as _q3
 from transformers.models.qwen3.modeling_qwen3 import repeat_kv
+import transformers.models.llama.modeling_llama as _lmod
+import transformers.models.mistral.modeling_mistral as _mmod
 
 
 _CAP = {"on": False}
