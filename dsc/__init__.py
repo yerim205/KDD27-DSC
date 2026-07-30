@@ -13,9 +13,24 @@ from .scoring import (capture_band_attention, context_ids,  # noqa: E402
 __all__ = ["DSCPress", "make_dsc_press", "capture_band_attention", "dsc_scores",
            "rank_norm", "context_ids", "BANDS"]
 
-# Semantic bands profiled per model family (logit-lens KL divergence; see paper).
-# Keyed by num_hidden_layers: Qwen3-4B/8B (36), Qwen3-14B (40), Llama-3-8B (32).
-BANDS = {36: (23, 28), 40: (30, 35), 32: (22, 27)}
+# Frozen Stage-1 outputs (Algorithm 1: masked-reconstruction profiling, run once
+# per model and fixed for all downstream use). The reference sensitivity profiles
+# behind these bands are in experiments/profiles/; regenerate with
+# experiments/stage1_profiling.py.
+BANDS = {
+    "qwen3-4b": (23, 28),
+    "qwen3-8b": (23, 28),
+    "qwen3-14b": (30, 35),
+    "meta-llama-3-8b": (22, 27),
+}
+
+
+def _profiled_band(model):
+    name = (getattr(model.config, "name_or_path", "") or "").lower()
+    for key, band in BANDS.items():
+        if key in name.replace("_", "-"):
+            return band
+    return None
 
 
 def make_dsc_press(model, tokenizer, context, question="", answer_prefix="",
@@ -34,16 +49,20 @@ def make_dsc_press(model, tokenizer, context, question="", answer_prefix="",
 
         answer = pipe(context, question=question, press=press)["answer"]
 
-    `band` defaults to the profiled band for the model's layer count
-    (`dsc.BANDS`); pass an explicit `(lo, hi)` for unprofiled models.
+    `band` defaults to the frozen Stage-1 band of the loaded model
+    (`dsc.BANDS`). The band is model-specific by design — for a model that has
+    not been profiled, run Stage 1 once and pass the resulting `(lo, hi)`.
     """
-    NL = model.config.num_hidden_layers
     if band is None:
-        if NL in BANDS:
-            band = BANDS[NL]
-        else:                                           # proportional heuristic
-            lo = round(NL * 23 / 36)
-            band = (lo, min(lo + 5, NL - 1))
+        band = _profiled_band(model)
+        if band is None:
+            raise ValueError(
+                f"No profiled semantic band for {model.config.name_or_path!r}. "
+                "The band is a per-model Stage-1 output, not a depth heuristic: "
+                "run `python experiments/stage1_profiling.py --model <name>` once "
+                "and pass band=(lo, hi)."
+            )
+    NL = model.config.num_hidden_layers
     attn, _ = capture_band_attention(model, tokenizer, context, question,
                                      answer_prefix, max_ctx)
     agg = dsc_scores(attn, range(band[0], band[1] + 1), pool_k)

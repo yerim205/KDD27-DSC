@@ -48,8 +48,9 @@ press = make_dsc_press(pipe.model, pipe.tokenizer, context, question,
 answer = pipe(context, question=question, press=press)["answer"]
 ```
 
-`make_dsc_press` resolves the semantic band from the model's layer count
-(`dsc.BANDS`: Qwen3-4B/8B → layers 23–28, Qwen3-14B → 30–35, Llama-3-8B → 22–27)
+`make_dsc_press` resolves the semantic band from the loaded model's frozen
+Stage-1 profile (`dsc.BANDS`: Qwen3-4B/8B → layers 23–28, Qwen3-14B → 30–35,
+Llama-3-8B → 22–27; unprofiled models raise with instructions to run Stage 1)
 and exposes every knob (`band`, `pool_k=7`, `n_sink=4`, `recent_frac=0.25`).
 ⚠️ Keep the sink guard: removing it costs −27.8 macro F1 at keep-10%.
 

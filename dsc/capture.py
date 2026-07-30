@@ -14,8 +14,7 @@ import torch
 
 import transformers.models.qwen3.modeling_qwen3 as _q3
 from transformers.models.qwen3.modeling_qwen3 import repeat_kv
-import transformers.models.llama.modeling_llama as _lmod
-import transformers.models.mistral.modeling_mistral as _mmod
+
 
 _CAP = {"on": False}
 _PATCH_MODS = (_q3, _lmod, _mmod)
