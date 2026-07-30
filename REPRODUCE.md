@@ -61,6 +61,11 @@ bash scripts/run_niah.sh 0        # keep-10% and keep-5% sweeps, 550 cases each
                                   # (5 lengths x 11 depths x 10 needles)
 ```
 
+No manual data step: the haystacks download automatically from the Hugging Face
+hub (`THUDM/LongBench` gov_report; `alessiodevoto/paul_graham_essays` for
+`--haystack pg`), and the needles (city, magic number, insertion position) are
+generated in-code from fixed seeds.
+
 Controls from the paper (uncomment in the script): PyramidKV arm, shuffled-haystack
 composition control (`--shuffle_docs`), 50-city needle pool (`--city_pool ext`),
 Paul-Graham haystack (`--haystack pg`), leakage controls (`dsc_qend`, `dsc_noq`),
