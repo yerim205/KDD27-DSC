@@ -49,16 +49,16 @@ answer = pipe(context, question=question, press=press)["answer"]
 ```
 
 `make_dsc_press` resolves the semantic band from the loaded model's frozen
-Stage-1 profile (`dsc.BANDS`: Qwen3-4B/8B → layers 23–28, Qwen3-14B → 30–35,
-Llama-3-8B → 22–27; unprofiled models raise with instructions to run Stage 1)
-and exposes every knob (`band`, `pool_k=7`, `n_sink=4`, `recent_frac=0.25`).
+Stage-1 profile (`dsc.BANDS`: Qwen3-4B/8B → layers 23–28, Qwen3-14B → 30–35;
+unprofiled models raise with instructions to run Stage 1) and exposes every
+knob (`band`, `pool_k=7`, `n_sink=4`, `recent_frac=0.25`).
 ⚠️ Keep the sink guard: removing it costs −27.8 macro F1 at keep-10%.
 
 **Stage 1 (semantic-band profiling).** The bands above were produced by the
 query-free masked-reconstruction probe of the paper (Algorithm 1):
 `experiments/stage1_profiling.py` reimplements it end-to-end, and
 `experiments/profiles/` ships the reference sensitivity profiles for
-Qwen3-4B/8B/14B and Llama-3-8B. For a new model, run the probe and pass the
+Qwen3-4B/8B/14B. For a new model, run the probe and pass the
 resulting band to `make_dsc_press(..., band=(lo, hi))`.
 
 **One-pass vs two-pass.** This repository implements the two-pass reference of

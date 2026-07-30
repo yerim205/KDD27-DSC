@@ -34,8 +34,7 @@ python analysis/aggregate_longbench.py 'results/qwen3-8b_r0.9_shard*.json'
 ```
 
 Other models: `MODEL=Qwen/Qwen3-4B bash scripts/run_longbench_keep10.sh 0` (band
-23–28), `MODEL=Qwen/Qwen3-14B BLO=30 BHI=35 ...`, `MODEL=meta-llama/Meta-Llama-3-8B-Instruct
-BLO=22 BHI=27 MAXCTX=8000 ...` (Llama used max_ctx 8000; not comparable to Qwen rows).
+23–28), `MODEL=Qwen/Qwen3-14B BLO=30 BHI=35 ...`.
 
 ## 2. Retention sweep (keep-30/20/10/5%)
 

@@ -23,19 +23,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from longbench_protocol import context_ids                                # noqa: E402
 import transformers.models.qwen3.modeling_qwen3 as q3                     # noqa: E402
 from transformers.models.qwen3.modeling_qwen3 import repeat_kv           # noqa: E402
-import transformers.models.llama.modeling_llama as lmod                   # noqa: E402
-import transformers.models.mistral.modeling_mistral as mmod               # noqa: E402
 
 # ---- eager attention streaming capture (last readout row only, per layer) — avoids output_attentions OOM ----
 # Note: patching is per module namespace — unregistered architectures are a silent no-op (nothing captured),
 # so any new model family must be registered here.
 _CAP = {"on": False}
-_PATCH_MODS = (q3, lmod, mmod)
+_PATCH_MODS = (q3,)
 _ORIG_EAGER = {id(m): m.eager_attention_forward for m in _PATCH_MODS}
 
 
 def patch_eager(fn):
-    """Patch qwen3/llama/mistral eager attention with fn (model-general capture)."""
+    """Patch the registered architectures' eager attention with fn."""
     for m in _PATCH_MODS:
         m.eager_attention_forward = fn
 
