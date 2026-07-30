@@ -52,7 +52,6 @@ answer = pipe(context, question=question, press=press)["answer"]
 Stage-1 profile (`dsc.BANDS`: Qwen3-4B/8B → layers 23–28, Qwen3-14B → 30–35;
 unprofiled models raise with instructions to run Stage 1) and exposes every
 knob (`band`, `pool_k=7`, `n_sink=4`, `recent_frac=0.25`).
-⚠️ Keep the sink guard: removing it costs −27.8 macro F1 at keep-10%.
 
 **Stage 1 (semantic-band profiling).** The bands above were produced by the
 query-free masked-reconstruction probe of the paper (Algorithm 1):
@@ -75,7 +74,7 @@ Needle-in-a-Haystack sweep with its controls, ablations, and sensitivity sweeps.
 See **[REPRODUCE.md](REPRODUCE.md)** for per-table commands, and
 `analysis/aggregate_longbench.py` for result aggregation.
 
-| keep-10% (Qwen3-8B, LongBench-21 macro) | Full | SnapKV | PyramidKV | ChunkKV | H2O | **DSC** |
+| keep-10% | Full | SnapKV | PyramidKV | ChunkKV | H2O | **DSC** |
 |---|---|---|---|---|---|---|
 | macro F1 | 49.4 | 46.3 | 45.6 | 43.9 | 35.4 | **47.4** |
 
