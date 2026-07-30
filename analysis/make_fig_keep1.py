@@ -1,8 +1,7 @@
 #!/usr/bin/env python
 """keep-1% extension figure (CPU only). Single panel: LongBench macro vs budget.
 30/20/10/5 = the paper's audited retention-sweep numbers; 1% = the clean 4-shard
-keep-1% run. keep-1 derived absolute values verified to match direct per-shard
-computation (Snap 20.34 / Pyr 20.45 / Chunk 14.74 / H2O 25.84)."""
+keep-1% run."""
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
