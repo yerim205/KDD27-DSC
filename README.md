@@ -1,7 +1,5 @@
 # DSC: Decoupled Semantic Compression for KV Caches 🎯
 
-Official implementation of *"Decoupled Semantic Compression"* (under double-blind review).
-
 <p align="center">
   <img src="assets/framework.png" alt="DSC framework" width="95%">
 </p>
