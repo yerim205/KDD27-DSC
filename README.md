@@ -46,10 +46,8 @@ press = make_dsc_press(pipe.model, pipe.tokenizer, context, question,
 answer = pipe(context, question=question, press=press)["answer"]
 ```
 
-`make_dsc_press` resolves the semantic band from the loaded model's frozen
-Stage-1 profile (`dsc.BANDS`: Qwen3-4B/8B → layers 23–28, Qwen3-14B → 30–35;
-unprofiled models raise with instructions to run Stage 1) and exposes every
-knob (`band`, `pool_k=7`, `n_sink=4`, `recent_frac=0.25`).
+For a new model, run Stage 1 once and pass the resulting profile JSON
+through profile_path.
 
 **Stage 1 (semantic-band profiling).** The bands above were produced by the
 query-free masked-reconstruction probe of the paper (Algorithm 1):
