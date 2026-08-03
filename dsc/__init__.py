@@ -11,9 +11,12 @@ from .press import DSCPress                             # noqa: E402
 from .profiling import bundled_bands, resolve_profiled_band  # noqa: E402
 from .scoring import (capture_band_attention, context_ids,  # noqa: E402
                       dsc_scores, rank_norm)
+from .fused import (DSCSelection, fused_generate, fused_prefill,  # noqa: E402
+                    selection_from_attention)
 
 __all__ = ["DSCPress", "make_dsc_press", "capture_band_attention", "dsc_scores",
-           "rank_norm", "context_ids", "BANDS"]
+           "rank_norm", "context_ids", "BANDS", "DSCSelection", "fused_generate",
+           "fused_prefill", "selection_from_attention"]
 
 BANDS = bundled_bands()
 

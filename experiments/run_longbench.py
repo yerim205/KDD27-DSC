@@ -33,6 +33,8 @@ from precomputed_press import PrecomputedScorePress                            #
 from longbench_protocol import CTX_PREFIX, Q_TEMPLATE, ANS_PREFIX, MAXNEW  # noqa: E402
 from attention_signals import per_layer_signals, rank_norm, patch_eager, capture_eager  # noqa: E402
 from dsc.profiling import resolve_profiled_band                                  # noqa: E402
+from dsc.fused import fused_generate                                             # noqa: E402
+from resume import validate_resume_config                                        # noqa: E402
 
 TASKS = ["qasper", "2wikimqa", "hotpotqa", "musique", "multifieldqa_en"]
 OURS = ["qattn_perlayer", "qattn_bandmean_pool", "qattn_bandmean_pool_raw"]
@@ -140,7 +142,9 @@ def main():
         band_source = str(source)
     args.resolved_band = band
     args.band_source = band_source
-    need_sig = any(is_ours(m) for m in methods)
+    # The paper method uses the fused one-pass path. Ablations/H2O still need
+    # precomputed signals and the kvpress pipeline.
+    need_sig = any(is_ours(m) and m != "qattn_bandmean_pool" for m in methods)
 
     print(f"[load] {args.model} methods={methods} band={band} ratios={ratios}", flush=True)
     if args.device_map:
@@ -159,10 +163,12 @@ def main():
     recs = []
     if out.exists():
         try:
-            recs = json.load(open(out)).get("recs", [])
+            previous = json.load(open(out))
+            validate_resume_config(previous.get("config"), vars(args))
+            recs = previous.get("recs", [])
             print(f"[resume] {len(recs)} recs", flush=True)
-        except Exception:
-            recs = []
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ValueError(f"cannot resume from malformed result file {out}: {exc}") from exc
     done = {(r["task"], r["idx"], r["method"], r["ratio"]) for r in recs}
     t0 = time.time()
 
@@ -199,7 +205,8 @@ def main():
                 ques = ""
 
             sig = None
-            if need_sig and any((task, si, m, r) not in done for m in methods if is_ours(m) for r in ratios):
+            if need_sig and any((task, si, m, r) not in done for m in methods
+                                if is_ours(m) and m != "qattn_bandmean_pool" for r in ratios):
                 # DSC family uses only attn_last → skip storing hidden states (memory/speed at 31500)
                 sig = per_layer_signals(model, tok, ctx, q_score, ANS_PREFIX[task], args.max_ctx,
                                         attn_only=True,
@@ -210,9 +217,6 @@ def main():
                 for cr in ratios:
                     if (task, si, method, cr) in done:
                         continue
-                    press = make_press(method, cr, args.recent_frac, sig, band)
-                    if args.stream_gen:              # per_layer_signals may have unpatched; re-patch (generation memory safety)
-                        patch_eager(capture_eager)
                     p_ctx, p_q = ctx, ques
                     if method in ORIG_PREFILL:     # per the original papers: question at end of prefill (= observation window); ctx cedes room for the question
                         qn = len(tok.encode(ques, add_special_tokens=False))
@@ -222,8 +226,19 @@ def main():
                             cid = cid[:bud // 2] + cid[-(bud - bud // 2):]
                         p_ctx, p_q = tok.decode(cid) + "\n" + ques, ""
                     try:
-                        pred = pipe(p_ctx, question=p_q, answer_prefix=ANS_PREFIX[task], press=press,
-                                    max_new_tokens=mnew, max_context_length=args.max_ctx)["answer"]
+                        if method == "qattn_bandmean_pool":
+                            pred = fused_generate(
+                                model, tok, p_ctx, p_q, ANS_PREFIX[task],
+                                max_new_tokens=mnew, compression_ratio=cr, band=band,
+                                pool_k=args.pool_k, n_sink=args.n_sink,
+                                recent_frac=args.recent_frac, max_ctx=args.max_ctx,
+                            )
+                        else:
+                            press = make_press(method, cr, args.recent_frac, sig, band)
+                            if args.stream_gen:
+                                patch_eager(capture_eager)
+                            pred = pipe(p_ctx, question=p_q, answer_prefix=ANS_PREFIX[task], press=press,
+                                        max_new_tokens=mnew, max_context_length=args.max_ctx)["answer"]
                     except Exception as e:
                         print(f"  !! {task}#{si} {method} cr={cr}: {type(e).__name__}: {e}", flush=True)
                         torch.cuda.empty_cache(); continue
