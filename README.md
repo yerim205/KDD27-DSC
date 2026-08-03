@@ -46,9 +46,6 @@ press = make_dsc_press(pipe.model, pipe.tokenizer, context, question,
 answer = pipe(context, question=question, press=press)["answer"]
 ```
 
-For a new model, run Stage 1 once and pass the resulting profile JSON
-through profile_path.
-
 **Stage 1 (semantic-band profiling).** The bands above were produced by the
 query-free masked-reconstruction probe of the paper (Algorithm 1):
 `experiments/stage1_profiling.py` reimplements it end-to-end, and
