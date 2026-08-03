@@ -22,12 +22,14 @@ import os
 # kvpress is a pip dependency (pip install kvpress); local modules resolve from this dir.
 ANISO = Path(__file__).resolve().parent
 sys.path.insert(0, str(ANISO))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from transformers import pipeline as hf_pipeline                       # noqa: E402
 from kvpress import SnapKVPress, PyramidKVPress                        # noqa: E402
 from precomputed_press import PrecomputedScorePress                         # noqa: E402
 from attention_signals import (per_layer_signals, rank_norm, patch_eager,  # noqa: E402
                                capture_eager)
+from dsc.profiling import resolve_profiled_band                           # noqa: E402
 
 CITIES = ["Chicago", "Amsterdam", "Nairobi", "Lisbon", "Osaka", "Bogota", "Helsinki",
           "Marrakesh", "Auckland", "Reykjavik", "Valparaiso", "Tbilisi", "Hanoi", "Quebec", "Porto"]
@@ -131,8 +133,13 @@ def main():
     ap.add_argument("--model", default="Qwen/Qwen3-8B")
     ap.add_argument("--methods", default="full,snapkv_orig,dsc,h2o_stream")
     ap.add_argument("--ratio", type=float, default=0.9)
-    ap.add_argument("--band_lo", type=int, default=23)
-    ap.add_argument("--band_hi", type=int, default=28)
+    ap.add_argument("--profile", default="",
+                    help="Stage-1 profile JSON; defaults to the bundled model profile")
+    ap.add_argument("--band_size", type=int, default=6)
+    ap.add_argument("--band_lo", type=int, default=None,
+                    help="explicit paper/control override; requires --band_hi")
+    ap.add_argument("--band_hi", type=int, default=None,
+                    help="explicit paper/control override; requires --band_lo")
     ap.add_argument("--device", default="cuda:0")
     ap.add_argument("--out", default="results_niah/niah.json")
     ap.add_argument("--lengths", default=",".join(map(str, LENGTHS)))
@@ -146,7 +153,19 @@ def main():
                     help="needle city pool: default (15 cities, preserves existing seeds) / ext (50, diversity control)")
     args = ap.parse_args()
     cities = CITIES_EXT if args.city_pool == "ext" else CITIES
-    band = list(range(args.band_lo, args.band_hi + 1))
+    if (args.band_lo is None) != (args.band_hi is None):
+        ap.error("--band_lo and --band_hi must be provided together")
+    if args.band_lo is not None:
+        band = list(range(args.band_lo, args.band_hi + 1))
+        band_source = "explicit"
+    else:
+        resolved, source = resolve_profiled_band(
+            args.model, args.profile or None, args.band_size
+        )
+        band = list(range(resolved[0], resolved[1] + 1))
+        band_source = str(source)
+    args.resolved_band = band
+    args.band_source = band_source
     methods = args.methods.split(",")
     lengths = [int(x) for x in args.lengths.split(",")]
     depths = [int(x) for x in args.depths.split(",")]

@@ -16,4 +16,7 @@ dependencies = [
 ]
 
 [tool.setuptools]
-packages = ["dsc"]
+packages = ["dsc", "experiments"]
+
+[tool.setuptools.package-data]
+experiments = ["profiles/*.json"]

@@ -1,6 +1,4 @@
 """DSC: Decoupled Semantic Compression for KV caches."""
-import json
-from pathlib import Path
 
 try:
     import kvpress  # noqa: F401  (registers the 'kv-press-text-generation' pipeline)
@@ -10,52 +8,28 @@ except ImportError as e:
     ) from e
 
 from .press import DSCPress                             # noqa: E402
+from .profiling import bundled_bands, resolve_profiled_band  # noqa: E402
 from .scoring import (capture_band_attention, context_ids,  # noqa: E402
                       dsc_scores, rank_norm)
 
 __all__ = ["DSCPress", "make_dsc_press", "capture_band_attention", "dsc_scores",
            "rank_norm", "context_ids", "BANDS"]
 
-# Frozen Stage-1 sensitivity profiles (Algorithm 1), regenerated with
-# experiments/stage1_profiling.py. Bands are derived from the profiles rather
-# than duplicated as layer-index constants here.
-_PROFILE_DIR = Path(__file__).resolve().parents[1] / "experiments" / "profiles"
-_PROFILE_FILES = {
-    "qwen3-4b": "recon_divergence_e_qwen3_4b.json",
-    "qwen3-8b": "recon_divergence_e.json",
-    "qwen3-14b": "recon_divergence_e_qwen3_14b.json",
-}
+BANDS = bundled_bands()
 
 
-def _band_from_profile(path, band_size=6):
-    profile = json.loads(path.read_text())
-    sensitivity = profile["sens"]["Ein_kl"]
-    if len(sensitivity) < band_size:
-        raise ValueError(f"Profile {path} has fewer than {band_size} layers")
-    lo = max(
-        range(len(sensitivity) - band_size + 1),
-        key=lambda i: sum(sensitivity[i:i + band_size]) / band_size,
-    )
-    return lo, lo + band_size - 1
-
-
-BANDS = {
-    model: _band_from_profile(_PROFILE_DIR / filename)
-    for model, filename in _PROFILE_FILES.items()
-}
-
-
-def _profiled_band(model):
-    name = (getattr(model.config, "name_or_path", "") or "").lower()
-    for key, band in BANDS.items():
-        if key in name.replace("_", "-"):
-            return band
-    return None
+def _profiled_band(model, profile_path=None, band_size=6):
+    name = getattr(model.config, "name_or_path", "") or ""
+    try:
+        return resolve_profiled_band(name, profile_path, band_size)[0]
+    except ValueError:
+        return None
 
 
 def make_dsc_press(model, tokenizer, context, question="", answer_prefix="",
                    compression_ratio=0.9, band=None, pool_k=7, n_sink=4,
-                   recent_frac=0.25, max_ctx=None):
+                   recent_frac=0.25, max_ctx=None, profile_path=None,
+                   band_size=6):
     """Build a DSCPress for `context` (pass 1 of the two-pass protocol).
 
     Runs the scoring forward over [context + question + chat suffix +
@@ -69,18 +43,18 @@ def make_dsc_press(model, tokenizer, context, question="", answer_prefix="",
 
         answer = pipe(context, question=question, press=press)["answer"]
 
-    `band` defaults to the frozen Stage-1 band of the loaded model
-    (`dsc.BANDS`). The band is model-specific by design — for a model that has
-    not been profiled, run Stage 1 once and pass the resulting `(lo, hi)`.
+    `band` defaults to the Stage-1 band derived from `profile_path`, or from the
+    bundled profile matching the loaded model. For an unprofiled model, run
+    Stage 1 once and pass its JSON output as `profile_path`.
     """
     if band is None:
-        band = _profiled_band(model)
+        band = _profiled_band(model, profile_path, band_size)
         if band is None:
             raise ValueError(
                 f"No profiled semantic band for {model.config.name_or_path!r}. "
                 "The band is a per-model Stage-1 output, not a depth heuristic: "
                 "run `python experiments/stage1_profiling.py --model <name>` once "
-                "and pass band=(lo, hi)."
+                "and pass profile_path=<output.json>."
             )
     NL = model.config.num_hidden_layers
     attn, _ = capture_band_attention(model, tokenizer, context, question,
