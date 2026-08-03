@@ -4,7 +4,7 @@
   <img src="assets/framework.png" alt="DSC framework" width="95%">
 </p>
 
-**TL;DR** — DSC decides *where to read importance from* before deciding *what to
+DSC decides *where to read importance from* before deciding *what to
 keep*: it scores every context token with the readout-row attention of a small
 **band of semantic layers** (rank-normalized mean + span smoothing), then applies
 one **shared keep-mask across all layers and heads** in a **deferred prefill** —
