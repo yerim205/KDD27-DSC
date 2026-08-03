@@ -1,4 +1,7 @@
 """DSC: Decoupled Semantic Compression for KV caches."""
+import json
+from pathlib import Path
+
 try:
     import kvpress  # noqa: F401  (registers the 'kv-press-text-generation' pipeline)
 except ImportError as e:
@@ -13,14 +16,32 @@ from .scoring import (capture_band_attention, context_ids,  # noqa: E402
 __all__ = ["DSCPress", "make_dsc_press", "capture_band_attention", "dsc_scores",
            "rank_norm", "context_ids", "BANDS"]
 
-# Frozen Stage-1 outputs (Algorithm 1: masked-reconstruction profiling, run once
-# per model and fixed for all downstream use). The reference sensitivity profiles
-# behind these bands are in experiments/profiles/; regenerate with
-# experiments/stage1_profiling.py.
+# Frozen Stage-1 sensitivity profiles (Algorithm 1), regenerated with
+# experiments/stage1_profiling.py. Bands are derived from the profiles rather
+# than duplicated as layer-index constants here.
+_PROFILE_DIR = Path(__file__).resolve().parents[1] / "experiments" / "profiles"
+_PROFILE_FILES = {
+    "qwen3-4b": "recon_divergence_e_qwen3_4b.json",
+    "qwen3-8b": "recon_divergence_e.json",
+    "qwen3-14b": "recon_divergence_e_qwen3_14b.json",
+}
+
+
+def _band_from_profile(path, band_size=6):
+    profile = json.loads(path.read_text())
+    sensitivity = profile["sens"]["Ein_kl"]
+    if len(sensitivity) < band_size:
+        raise ValueError(f"Profile {path} has fewer than {band_size} layers")
+    lo = max(
+        range(len(sensitivity) - band_size + 1),
+        key=lambda i: sum(sensitivity[i:i + band_size]) / band_size,
+    )
+    return lo, lo + band_size - 1
+
+
 BANDS = {
-    "qwen3-4b": (23, 28),
-    "qwen3-8b": (23, 28),
-    "qwen3-14b": (30, 35),
+    model: _band_from_profile(_PROFILE_DIR / filename)
+    for model, filename in _PROFILE_FILES.items()
 }
 
 
