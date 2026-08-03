@@ -13,6 +13,7 @@ import torch.nn.functional as F
 from transformers.models.qwen3.modeling_qwen3 import repeat_kv
 
 from .capture import _CAP, patch_eager, unpatch_eager
+from .profiling import resolve_profiled_band
 from .scoring import context_ids, dsc_scores, q_suffix
 
 
@@ -77,13 +78,19 @@ def evict_cache(cache, keep_indices):
 
 @torch.no_grad()
 def fused_prefill(model, tokenizer, context, question="", answer_prefix="",
-                  compression_ratio=0.9, band=(), pool_k=7, n_sink=4,
-                  recent_frac=0.25, max_ctx=None):
+                  compression_ratio=0.9, band=None, pool_k=7, n_sink=4,
+                  recent_frac=0.25, max_ctx=None, profile_path=None,
+                  band_size=6):
     """Build and compress a cache in one prefill; return cache/logits/selection.
 
     The returned ``original_length`` must be used for subsequent absolute RoPE
     positions even though the physical cache is shorter.
     """
+    if band is None:
+        model_name = getattr(model.config, "name_or_path", "") or ""
+        resolved, _ = resolve_profiled_band(model_name, profile_path, band_size)
+        band = range(resolved[0], resolved[1] + 1)
+    band = tuple(band)
     if not band:
         raise ValueError("a non-empty semantic band is required")
     limit = max_ctx if max_ctx is not None else 10 ** 9
