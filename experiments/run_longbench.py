@@ -24,6 +24,7 @@ import torch
 
 # kvpress is a pip dependency (pip install kvpress); local modules resolve from this dir.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from transformers import pipeline as hf_pipeline                            # noqa: E402
 from kvpress import SnapKVPress                                             # noqa: E402
@@ -31,6 +32,7 @@ from calculate_metrics import dataset2metric                              # noqa
 from precomputed_press import PrecomputedScorePress                            # noqa: E402
 from longbench_protocol import CTX_PREFIX, Q_TEMPLATE, ANS_PREFIX, MAXNEW  # noqa: E402
 from attention_signals import per_layer_signals, rank_norm, patch_eager, capture_eager  # noqa: E402
+from dsc.profiling import resolve_profiled_band                                  # noqa: E402
 
 TASKS = ["qasper", "2wikimqa", "hotpotqa", "musique", "multifieldqa_en"]
 OURS = ["qattn_perlayer", "qattn_bandmean_pool", "qattn_bandmean_pool_raw"]
@@ -101,8 +103,13 @@ def main():
     ap.add_argument("--recent_frac", type=float, default=0.25)
     ap.add_argument("--n_sink", type=int, default=4)       # 0 disables forced sink retention (bandmean_pool family only)
     ap.add_argument("--pool_k", type=int, default=7)       # span-smoothing width for the bandmean_pool family (odd); 1 = no smoothing
-    ap.add_argument("--band_lo", type=int, default=23)
-    ap.add_argument("--band_hi", type=int, default=28)
+    ap.add_argument("--profile", default="",
+                    help="Stage-1 profile JSON; defaults to the bundled model profile")
+    ap.add_argument("--band_size", type=int, default=6)
+    ap.add_argument("--band_lo", type=int, default=None,
+                    help="explicit paper/ablation override; requires --band_hi")
+    ap.add_argument("--band_hi", type=int, default=None,
+                    help="explicit paper/ablation override; requires --band_lo")
     ap.add_argument("--stream_gen", action="store_true")   # long ctx (31500): generation also via streaming eager (memory-safe). full/DSC only (no attn weights needed)
     ap.add_argument("--align_trunc", action="store_true")  # LongBench-standard truncation alignment: middle-truncate ctx at document entry so total(ctx+question)==max_ctx (same budget as snapkv_orig) → directly comparable with baselines' reported settings
     ap.add_argument("--q_first", action="store_true")      # control: put the question at the very start of prefill (same prompt for all methods). No question appended at generation
@@ -120,7 +127,19 @@ def main():
     tasks = [t for t in args.tasks.split(",") if t]
     methods = args.methods.split(",")
     ratios = [float(x) for x in args.ratios.split(",")]
-    band = list(range(args.band_lo, args.band_hi + 1))
+    if (args.band_lo is None) != (args.band_hi is None):
+        ap.error("--band_lo and --band_hi must be provided together")
+    if args.band_lo is not None:
+        band = list(range(args.band_lo, args.band_hi + 1))
+        band_source = "explicit"
+    else:
+        resolved, source = resolve_profiled_band(
+            args.model, args.profile or None, args.band_size
+        )
+        band = list(range(resolved[0], resolved[1] + 1))
+        band_source = str(source)
+    args.resolved_band = band
+    args.band_source = band_source
     need_sig = any(is_ours(m) for m in methods)
 
     print(f"[load] {args.model} methods={methods} band={band} ratios={ratios}", flush=True)
