@@ -13,11 +13,16 @@ def context_ids(tokenizer, ctx, max_ctx):
         text = (getattr(tokenizer, "bos_token", "") or "") + ctx
     else:
         separator = "#" * (len(ctx) + 10)
-        templated = tokenizer.apply_chat_template(
-            [{"role": "user", "content": ctx + separator}],
-            add_generation_prompt=True,
-            tokenize=False,
-        )
+        kwargs = dict(add_generation_prompt=True, tokenize=False)
+        try:
+            templated = tokenizer.apply_chat_template(
+                [{"role": "user", "content": ctx + separator}],
+                enable_thinking=False, **kwargs,
+            )
+        except TypeError:
+            templated = tokenizer.apply_chat_template(
+                [{"role": "user", "content": ctx + separator}], **kwargs
+            )
         text = templated.split(separator)[0]
     ids = tokenizer.encode(text, return_tensors="pt", add_special_tokens=False)[0]
     return ids[:max_ctx]
@@ -28,8 +33,12 @@ def q_suffix(tok, ctx):
     if tok.chat_template is None:
         return "\n"
     sep = "#" * (len(ctx) + 10)
-    t = tok.apply_chat_template([{"role": "user", "content": ctx + sep}],
-                                add_generation_prompt=True, tokenize=False)
+    kwargs = dict(add_generation_prompt=True, tokenize=False)
+    try:
+        t = tok.apply_chat_template([{"role": "user", "content": ctx + sep}],
+                                    enable_thinking=False, **kwargs)
+    except TypeError:
+        t = tok.apply_chat_template([{"role": "user", "content": ctx + sep}], **kwargs)
     return t.split(sep)[1]
 
 

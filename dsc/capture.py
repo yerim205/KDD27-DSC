@@ -38,24 +38,25 @@ def capture_eager(module, query, key, value, attention_mask, scaling, dropout=0.
     value_states = repeat_kv(value, module.num_key_value_groups)
     B, Hq, S, d = query.shape
     Skey = key_states.shape[2]                       # decode with cache: Skey = past + S
-    past = Skey - S
     out = torch.empty_like(query)
     cap = _CAP if _CAP.get("on") else None
-    sw = getattr(module, "sliding_window", None)
     CH = _CAP.get("chunk", 1024)
-    kidx = torch.arange(Skey, device=query.device)
     for q0 in range(0, S, CH):
         q1 = min(q0 + CH, S)
         qb = query[:, :, q0:q1, :]
         scores = torch.matmul(qb, key_states.transpose(2, 3)) * scaling
-        rows = torch.arange(q0, q1, device=query.device) + past
-        bad = kidx[None, :] > rows[:, None]
-        if sw is not None:
-            bad = bad | (kidx[None, :] <= rows[:, None] - sw)
-        scores = scores.float().masked_fill(bad[None, None], float("-inf"))
-        w = torch.softmax(scores, dim=-1).to(query.dtype)
+        if attention_mask is not None:
+            mask = attention_mask
+            if mask.shape[-2] != 1:
+                mask = mask[..., q0:q1, :]
+            scores = scores + mask[..., :Skey]
+        w = torch.softmax(scores, dim=-1, dtype=torch.float32).to(query.dtype)
+        w = torch.nn.functional.dropout(w, p=dropout, training=module.training)
         out[:, :, q0:q1, :] = torch.matmul(w, value_states)
-        if cap is not None and q0 <= S - 1 < q1:
+        wanted = cap is not None and (
+            cap.get("layers") is None or module.layer_idx in cap["layers"]
+        )
+        if wanted and q0 <= S - 1 < q1:
             cap["last_by_layer"][module.layer_idx] = w[0, :, (S - 1) - q0, :].float().mean(0).cpu()
         del scores, w
     return out.transpose(1, 2).contiguous(), None

@@ -30,6 +30,8 @@ from precomputed_press import PrecomputedScorePress                         # no
 from attention_signals import (per_layer_signals, rank_norm, patch_eager,  # noqa: E402
                                capture_eager)
 from dsc.profiling import resolve_profiled_band                           # noqa: E402
+from dsc.fused import fused_generate                                      # noqa: E402
+from resume import validate_resume_config                                 # noqa: E402
 
 CITIES = ["Chicago", "Amsterdam", "Nairobi", "Lisbon", "Osaka", "Bogota", "Helsinki",
           "Marrakesh", "Auckland", "Reykjavik", "Valparaiso", "Tbilisi", "Hanoi", "Quebec", "Porto"]
@@ -175,10 +177,12 @@ def main():
     recs = []
     if out.exists():
         try:
-            recs = json.load(open(out)).get("recs", [])
+            previous = json.load(open(out))
+            validate_resume_config(previous.get("config"), vars(args))
+            recs = previous.get("recs", [])
             print(f"[resume] {len(recs)} recs", flush=True)
-        except Exception:
-            recs = []
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ValueError(f"cannot resume from malformed result file {out}: {exc}") from exc
     done = {(r["length"], r["depth"], r["seed"], r["method"]) for r in recs}
 
     pipe = hf_pipeline("kv-press-text-generation", model=args.model, device=args.device,
@@ -215,8 +219,8 @@ def main():
                         press = SnapKVPress(compression_ratio=args.ratio)
                     elif m == "pyramidkv":              # SnapKV family: question-in-prefill (ORIG_PREFILL convention)
                         press = PyramidKVPress(compression_ratio=args.ratio)
-                    elif m == "dsc":                    # original impl: readout = end of answer prefix
-                        sig = get_sig(True, True); press = dsc_press(sig, args.ratio, band)
+                    elif m == "dsc":                    # paper method: fused one-pass prefill
+                        press = None
                     elif m == "dsc_qend":               # Arm A: readout = end of question (⊆ SnapKV observation window)
                         sig = get_sig(True, False); press = dsc_press(sig, args.ratio, band)
                     elif m == "dsc_noq":                # Arm B: query-free compression (excludes question and prefix)
@@ -242,8 +246,16 @@ def main():
                     if m in ("snapkv_orig", "pyramidkv"):   # per original paper: question at prefill end (observation window)
                         p_ctx, p_q = ctx + ques, ""
                     try:
-                        pred = pipe(p_ctx, question=p_q, answer_prefix=ANS_PREFIX, press=press,
-                                    max_new_tokens=24, max_context_length=31500)["answer"]
+                        if m == "dsc":
+                            pred = fused_generate(
+                                model, tok, p_ctx, p_q, ANS_PREFIX,
+                                max_new_tokens=24, compression_ratio=args.ratio,
+                                band=band, pool_k=7, n_sink=4,
+                                recent_frac=0.25, max_ctx=31500,
+                            )
+                        else:
+                            pred = pipe(p_ctx, question=p_q, answer_prefix=ANS_PREFIX, press=press,
+                                        max_new_tokens=24, max_context_length=31500)["answer"]
                     except Exception as e:
                         print(f"  !! L{length} d{depth} s{seed} {m}: {type(e).__name__}: {e}", flush=True)
                         torch.cuda.empty_cache(); continue
